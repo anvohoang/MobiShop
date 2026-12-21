@@ -6,6 +6,7 @@ import helmet from "helmet";
 // Import các nhóm API
 import productRoutes from "./routes/productRoutes.js";
 import customerRoutes from "./routes/customerRoutes.js";
+import supplierRoutes from "./routes/supplierRoutes.js";
 
 const app = express();
 
@@ -38,7 +39,10 @@ app.use("/api/products", productRoutes);
 // 6. Kết nối API quản lý khách hàng
 app.use("/api/customers", customerRoutes);
 
-// 7. Xử lý API không tồn tại
+// 7. Kết nối API quản lý nhà cung cấp
+app.use("/api/suppliers", supplierRoutes);
+
+// 8. Xử lý API không tồn tại
 app.use((req, res) => {
   res.status(404).json({
     success: false,
