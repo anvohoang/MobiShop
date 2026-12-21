@@ -9,6 +9,7 @@ import productRoutes from "./routes/productRoutes.js";
 import customerRoutes from "./routes/customerRoutes.js";
 import supplierRoutes from "./routes/supplierRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
+import saleRoutes from "./routes/saleRoutes.js";
 
 const app = express();
 
@@ -26,7 +27,7 @@ app.use(
 // 3. Đọc dữ liệu JSON
 app.use(express.json());
 
-// 4. Đọc cookie từ request
+// 4. Đọc cookie
 app.use(cookieParser());
 
 // 5. API kiểm tra trạng thái máy chủ
@@ -50,7 +51,10 @@ app.use("/api/suppliers", supplierRoutes);
 // 9. API xác thực tài khoản
 app.use("/api/auth", authRoutes);
 
-// 10. Xử lý API không tồn tại
+// 10. API bán hàng và hóa đơn
+app.use("/api/sales", saleRoutes);
+
+// 11. Xử lý API không tồn tại
 app.use((req, res) => {
   res.status(404).json({
     success: false,
