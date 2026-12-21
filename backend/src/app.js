@@ -11,6 +11,7 @@ import customerRoutes from "./routes/customerRoutes.js";
 import supplierRoutes from "./routes/supplierRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import saleRoutes from "./routes/saleRoutes.js";
+import uploadRoutes from "./routes/uploadRoutes.js";
 
 const app = express();
 
@@ -57,6 +58,9 @@ app.use("/api/auth", authRoutes);
 
 // 10. API bán hàng và hóa đơn
 app.use("/api/sales", saleRoutes);
+
+// API upload ảnh sản phẩm lên Cloudinary
+app.use("/api/uploads", uploadRoutes);
 
 // 11. Xử lý API không tồn tại
 app.use((req, res) => {
