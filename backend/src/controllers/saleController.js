@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 import { randomBytes } from "node:crypto";
 
@@ -75,7 +74,6 @@ export const createSale = async (req, res) => {
 
     for (const item of items) {
       const productId = String(item.productId || "");
-
       const quantity = Number(item.quantity);
 
       if (!mongoose.isValidObjectId(productId)) {
@@ -95,7 +93,9 @@ export const createSale = async (req, res) => {
         });
       }
 
-      const previousQuantity = quantityMap.get(productId) || 0;
+      const previousQuantity =
+        quantityMap.get(productId) || 0;
+
       const newQuantity = previousQuantity + quantity;
 
       if (!Number.isSafeInteger(newQuantity)) {
@@ -124,7 +124,10 @@ export const createSale = async (req, res) => {
           .session(session);
 
         if (!customer || !customer.isActive) {
-          throw createError(404, "Customer not found or inactive");
+          throw createError(
+            404,
+            "Customer not found or inactive"
+          );
         }
       }
 
@@ -137,7 +140,10 @@ export const createSale = async (req, res) => {
           .session(session);
 
         if (!product || !product.isActive) {
-          throw createError(404, "Product not found or inactive");
+          throw createError(
+            404,
+            "Product not found or inactive"
+          );
         }
 
         if (product.stock < quantity) {
@@ -148,7 +154,6 @@ export const createSale = async (req, res) => {
         }
 
         // Trừ kho bằng điều kiện stock >= quantity
-        // để tránh bán vượt số lượng tồn kho
         const updatedProduct = await Product.findOneAndUpdate(
           {
             _id: productId,
@@ -208,7 +213,9 @@ export const createSale = async (req, res) => {
 
       // Backend tự tạo mã hóa đơn
       const invoiceNumber =
-        `INV-${Date.now()}-${randomBytes(3).toString("hex").toUpperCase()}`;
+        `INV-${Date.now()}-${randomBytes(3)
+          .toString("hex")
+          .toUpperCase()}`;
 
       // Lưu hóa đơn trong cùng Transaction với việc trừ kho
       const sales = await Sale.create(
@@ -283,13 +290,15 @@ export const getSales = async (req, res) => {
       .sort({ createdAt: -1 })
       .limit(100)
       .populate("customer", "name phone")
-      .populate("cashier", "name email");
+      .populate("cashier", "name email")
+      .populate("cancelledBy", "name email");
 
     return res.status(200).json({
       success: true,
       total: sales.length,
       data: sales,
     });
+
   } catch (error) {
     console.error("Get sales error:", error.message);
 
@@ -315,6 +324,7 @@ export const getSaleById = async (req, res) => {
     const sale = await Sale.findById(id)
       .populate("customer", "name phone email")
       .populate("cashier", "name email")
+      .populate("cancelledBy", "name email")
       .populate("items.product", "name sku");
 
     if (!sale) {
@@ -328,6 +338,7 @@ export const getSaleById = async (req, res) => {
       success: true,
       data: sale,
     });
+
   } catch (error) {
     console.error("Get sale error:", error.message);
 
@@ -335,5 +346,215 @@ export const getSaleById = async (req, res) => {
       success: false,
       message: "Failed to retrieve sale",
     });
+  }
+};
+
+// 4. HỦY HÓA ĐƠN VÀ HOÀN TRẢ TỒN KHO
+export const cancelSale = async (req, res) => {
+  let session;
+
+  try {
+    const { id } = req.params;
+    const { cancellationReason } = req.body || {};
+
+    // Kiểm tra ID hóa đơn
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid sale ID",
+      });
+    }
+
+    // Kiểm tra người thực hiện
+    if (!req.user?._id) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+    }
+
+    // Bắt buộc nhập lý do hủy
+    if (
+      typeof cancellationReason !== "string" ||
+      !cancellationReason.trim()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Cancellation reason is required",
+      });
+    }
+
+    const reason = cancellationReason.trim();
+
+    if (reason.length > 500) {
+      return res.status(400).json({
+        success: false,
+        message: "Cancellation reason cannot exceed 500 characters",
+      });
+    }
+
+    // Bắt đầu Transaction
+    session = await mongoose.startSession();
+
+    await session.withTransaction(async () => {
+      // Tìm hóa đơn trong Transaction
+      const sale = await Sale.findById(id).session(session);
+
+      if (!sale) {
+        throw createError(404, "Sale not found");
+      }
+
+      // Không cho phép hủy hóa đơn đã hủy
+      if (sale.status !== "completed") {
+        throw createError(
+          409,
+          "This sale has already been cancelled"
+        );
+      }
+
+      // Gom số lượng cần hoàn trả theo từng sản phẩm
+      const restoreMap = new Map();
+
+      for (const item of sale.items) {
+        const productId = String(item.product || "");
+        const quantity = Number(item.quantity);
+
+        if (!mongoose.isValidObjectId(productId)) {
+          throw createError(
+            409,
+            "Invalid product reference in sale"
+          );
+        }
+
+        if (
+          !Number.isSafeInteger(quantity) ||
+          quantity <= 0
+        ) {
+          throw createError(
+            409,
+            "Invalid product quantity in sale"
+          );
+        }
+
+        const previousQuantity =
+          restoreMap.get(productId) || 0;
+
+        const newQuantity = previousQuantity + quantity;
+
+        if (!Number.isSafeInteger(newQuantity)) {
+          throw createError(
+            409,
+            "Invalid total quantity to restore"
+          );
+        }
+
+        restoreMap.set(productId, newQuantity);
+      }
+
+      // Đổi trạng thái hóa đơn trước.
+      // Điều kiện status: completed giúp ngăn hủy lặp.
+      // Nếu các bước sau thất bại, Transaction sẽ rollback.
+      const cancelledSale = await Sale.findOneAndUpdate(
+        {
+          _id: id,
+          status: "completed",
+        },
+        {
+          $set: {
+            status: "cancelled",
+            cancelledAt: new Date(),
+            cancelledBy: req.user._id,
+            cancellationReason: reason,
+          },
+        },
+        {
+          new: true,
+          session,
+          runValidators: true,
+        }
+      );
+
+      if (!cancelledSale) {
+        throw createError(
+          409,
+          "Sale has already been cancelled"
+        );
+      }
+
+      // Hoàn trả số lượng sản phẩm vào kho
+      for (const [productId, quantity] of restoreMap) {
+        const updatedProduct = await Product.findOneAndUpdate(
+          {
+            _id: productId,
+          },
+          {
+            $inc: {
+              stock: quantity,
+            },
+          },
+          {
+            new: true,
+            session,
+            runValidators: true,
+          }
+        );
+
+        // Nếu sản phẩm đã bị xóa, không thể hoàn kho.
+        // Ném lỗi để rollback cả việc đổi trạng thái hóa đơn.
+        if (!updatedProduct) {
+          throw createError(
+            409,
+            `Cannot restore stock because product ${productId} does not exist`
+          );
+        }
+
+        if (!Number.isSafeInteger(updatedProduct.stock)) {
+          throw createError(
+            409,
+            `Invalid stock quantity for product ${productId}`
+          );
+        }
+      }
+    });
+
+    // Lấy hóa đơn sau khi Transaction đã hoàn tất
+    const updatedSale = await Sale.findById(id)
+      .populate("customer", "name phone email")
+      .populate("cashier", "name email")
+      .populate("cancelledBy", "name email")
+      .populate("items.product", "name sku");
+
+    return res.status(200).json({
+      success: true,
+      message: "Sale cancelled and stock restored successfully",
+      data: updatedSale,
+    });
+
+  } catch (error) {
+    console.error("Cancel sale error:", error.message);
+
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    if (error.name === "ValidationError") {
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to cancel sale",
+    });
+
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
   }
 };

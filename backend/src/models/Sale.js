@@ -1,10 +1,8 @@
-
 import mongoose from "mongoose";
 
 // Chi tiết từng sản phẩm trong hóa đơn
 const saleItemSchema = new mongoose.Schema(
   {
-    // Sản phẩm được bán
     product: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Product",
@@ -140,6 +138,27 @@ const saleSchema = new mongoose.Schema(
       type: String,
       enum: ["completed", "cancelled"],
       default: "completed",
+    },
+
+    // Thời điểm hủy hóa đơn
+    cancelledAt: {
+      type: Date,
+      default: null,
+    },
+
+    // Admin thực hiện hủy hóa đơn
+    cancelledBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    // Lý do hủy hóa đơn
+    cancellationReason: {
+      type: String,
+      trim: true,
+      default: "",
+      maxlength: 500,
     },
 
     // Ghi chú
