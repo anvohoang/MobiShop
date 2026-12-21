@@ -3,14 +3,16 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 
+// Import các nhóm API
 import productRoutes from "./routes/productRoutes.js";
+import customerRoutes from "./routes/customerRoutes.js";
 
 const app = express();
 
-// Thiết lập bảo mật HTTP
+// 1. Thiết lập bảo mật HTTP
 app.use(helmet());
 
-// Cho phép Frontend gọi Backend
+// 2. Cho phép Frontend gọi Backend
 app.use(
   cors({
     origin: process.env.CLIENT_URL || "http://localhost:3000",
@@ -18,10 +20,10 @@ app.use(
   })
 );
 
-// Đọc dữ liệu JSON từ request
+// 3. Cho phép đọc dữ liệu JSON từ request
 app.use(express.json());
 
-// API kiểm tra trạng thái máy chủ
+// 4. API kiểm tra trạng thái máy chủ
 app.get("/api/health", (req, res) => {
   res.status(200).json({
     success: true,
@@ -30,10 +32,13 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// Kết nối nhóm API sản phẩm
+// 5. Kết nối API quản lý sản phẩm
 app.use("/api/products", productRoutes);
 
-// Xử lý API không tồn tại
+// 6. Kết nối API quản lý khách hàng
+app.use("/api/customers", customerRoutes);
+
+// 7. Xử lý API không tồn tại
 app.use((req, res) => {
   res.status(404).json({
     success: false,
