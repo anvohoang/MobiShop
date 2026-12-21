@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
+import categoryRoutes from "./routes/categoryRoutes.js";
 
 // Import các nhóm API
 import productRoutes from "./routes/productRoutes.js";
@@ -41,6 +42,9 @@ app.get("/api/health", (req, res) => {
 
 // 6. API quản lý sản phẩm
 app.use("/api/products", productRoutes);
+
+// API quản lý danh mục sản phẩm
+app.use("/api/categories", categoryRoutes);
 
 // 7. API quản lý khách hàng
 app.use("/api/customers", customerRoutes);

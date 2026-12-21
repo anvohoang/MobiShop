@@ -1,12 +1,48 @@
-
 import mongoose from "mongoose";
+
 import Product from "../models/Product.js";
+import Category from "../models/Category.js";
+
+// Tạo lỗi có mã HTTP
+const createError = (statusCode, message) => {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+};
+
+// Kiểm tra danh mục trước khi gắn vào sản phẩm
+const validateCategoryRef = async (categoryRef) => {
+  if (categoryRef === null || categoryRef === "") {
+    return null;
+  }
+
+  if (!mongoose.isValidObjectId(categoryRef)) {
+    throw createError(400, "Invalid category ID");
+  }
+
+  const category = await Category.findOne({
+    _id: categoryRef,
+    isActive: true,
+  });
+
+  if (!category) {
+    throw createError(404, "Category not found or inactive");
+  }
+
+  return category._id;
+};
 
 // Hàm xử lý lỗi dùng chung
 const handleProductError = (res, error) => {
   console.error("Product API error:", error.message);
 
-  // Mã sản phẩm bị trùng
+  if (error.statusCode) {
+    return res.status(error.statusCode).json({
+      success: false,
+      message: error.message,
+    });
+  }
+
   if (error.code === 11000) {
     return res.status(409).json({
       success: false,
@@ -14,7 +50,6 @@ const handleProductError = (res, error) => {
     });
   }
 
-  // Dữ liệu không hợp lệ
   if (error.name === "ValidationError") {
     return res.status(400).json({
       success: false,
@@ -31,7 +66,17 @@ const handleProductError = (res, error) => {
 // 1. Thêm sản phẩm
 export const createProduct = async (req, res) => {
   try {
-    const product = await Product.create(req.body);
+    const productData = { ...req.body };
+
+    if (productData.categoryRef !== undefined) {
+      productData.categoryRef = await validateCategoryRef(
+        productData.categoryRef
+      );
+    }
+
+    const product = await Product.create(productData);
+
+    await product.populate("categoryRef", "name");
 
     return res.status(201).json({
       success: true,
@@ -46,9 +91,9 @@ export const createProduct = async (req, res) => {
 // 2. Lấy danh sách sản phẩm
 export const getProducts = async (req, res) => {
   try {
-    const products = await Product.find().sort({
-      createdAt: -1,
-    });
+    const products = await Product.find()
+      .sort({ createdAt: -1 })
+      .populate("categoryRef", "name");
 
     return res.status(200).json({
       success: true,
@@ -72,7 +117,8 @@ export const getProductById = async (req, res) => {
       });
     }
 
-    const product = await Product.findById(id);
+    const product = await Product.findById(id)
+      .populate("categoryRef", "name");
 
     if (!product) {
       return res.status(404).json({
@@ -108,6 +154,7 @@ export const updateProduct = async (req, res) => {
       "brand",
       "model",
       "category",
+      "categoryRef",
       "costPrice",
       "sellingPrice",
       "stock",
@@ -126,6 +173,13 @@ export const updateProduct = async (req, res) => {
       }
     }
 
+    // Kiểm tra danh mục khi thay đổi liên kết
+    if (updates.categoryRef !== undefined) {
+      updates.categoryRef = await validateCategoryRef(
+        updates.categoryRef
+      );
+    }
+
     const product = await Product.findByIdAndUpdate(
       id,
       updates,
@@ -133,7 +187,7 @@ export const updateProduct = async (req, res) => {
         new: true,
         runValidators: true,
       }
-    );
+    ).populate("categoryRef", "name");
 
     if (!product) {
       return res.status(404).json({

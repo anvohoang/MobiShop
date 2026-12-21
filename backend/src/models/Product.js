@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 
 // Định nghĩa cấu trúc dữ liệu sản phẩm
@@ -35,11 +34,18 @@ const productSchema = new mongoose.Schema(
       default: "",
     },
 
-    // Phân loại sản phẩm
+    // Phân loại cũ - giữ lại để tương thích dữ liệu hiện tại
     category: {
       type: String,
       enum: ["phone", "tablet", "accessory", "smartwatch", "other"],
       default: "phone",
+    },
+
+    // Liên kết đến danh mục trong collection Category
+    categoryRef: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Category",
+      default: null,
     },
 
     // Giá nhập
@@ -107,12 +113,15 @@ const productSchema = new mongoose.Schema(
   }
 );
 
-// Tạo chỉ mục hỗ trợ tìm kiếm sản phẩm
+// Chỉ mục hỗ trợ tìm kiếm sản phẩm
 productSchema.index({
   name: "text",
   brand: "text",
   model: "text",
 });
+
+// Chỉ mục hỗ trợ lọc theo danh mục
+productSchema.index({ categoryRef: 1 });
 
 // Tạo Model Product
 const Product = mongoose.model("Product", productSchema);
