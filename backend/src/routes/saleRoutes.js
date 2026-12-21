@@ -5,6 +5,7 @@ import {
   getSales,
   getSaleById,
   cancelSale,
+  exportSalesExcel,
 } from "../controllers/saleController.js";
 
 import {
@@ -22,7 +23,14 @@ router.route("/")
   .get(getSales)
   .post(createSale);
 
-// Hủy hóa đơn: chỉ Admin được phép thực hiện
+// Xuất danh sách hóa đơn ra Excel - chỉ Admin
+router.get(
+  "/export/excel",
+  authorize("admin"),
+  exportSalesExcel
+);
+
+// Hủy hóa đơn - chỉ Admin
 router.post(
   "/:id/cancel",
   authorize("admin"),

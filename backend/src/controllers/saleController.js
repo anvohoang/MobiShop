@@ -1,5 +1,7 @@
+
 import mongoose from "mongoose";
 import { randomBytes } from "node:crypto";
+import ExcelJS from "exceljs";
 
 import Sale from "../models/Sale.js";
 import Product from "../models/Product.js";
@@ -240,7 +242,6 @@ export const createSale = async (req, res) => {
       createdSale = sales[0];
     });
 
-    // Trả kết quả sau khi Transaction hoàn tất
     return res.status(201).json({
       success: true,
       message: "Sale created successfully",
@@ -397,7 +398,6 @@ export const cancelSale = async (req, res) => {
     session = await mongoose.startSession();
 
     await session.withTransaction(async () => {
-      // Tìm hóa đơn trong Transaction
       const sale = await Sale.findById(id).session(session);
 
       if (!sale) {
@@ -451,8 +451,7 @@ export const cancelSale = async (req, res) => {
         restoreMap.set(productId, newQuantity);
       }
 
-      // Đổi trạng thái hóa đơn trước.
-      // Điều kiện status: completed giúp ngăn hủy lặp.
+      // Đổi trạng thái hóa đơn.
       // Nếu các bước sau thất bại, Transaction sẽ rollback.
       const cancelledSale = await Sale.findOneAndUpdate(
         {
@@ -499,8 +498,6 @@ export const cancelSale = async (req, res) => {
           }
         );
 
-        // Nếu sản phẩm đã bị xóa, không thể hoàn kho.
-        // Ném lỗi để rollback cả việc đổi trạng thái hóa đơn.
         if (!updatedProduct) {
           throw createError(
             409,
@@ -517,7 +514,7 @@ export const cancelSale = async (req, res) => {
       }
     });
 
-    // Lấy hóa đơn sau khi Transaction đã hoàn tất
+    // Lấy hóa đơn sau khi Transaction hoàn tất
     const updatedSale = await Sale.findById(id)
       .populate("customer", "name phone email")
       .populate("cashier", "name email")
@@ -556,5 +553,210 @@ export const cancelSale = async (req, res) => {
     if (session) {
       await session.endSession();
     }
+  }
+};
+
+// 5. XUẤT DANH SÁCH HÓA ĐƠN RA EXCEL
+export const exportSalesExcel = async (req, res) => {
+  try {
+    // Lấy toàn bộ danh sách hóa đơn
+    const sales = await Sale.find()
+      .sort({ createdAt: -1 })
+      .populate("customer", "name phone")
+      .populate("cashier", "name email")
+      .populate("cancelledBy", "name email");
+
+    // Tạo workbook Excel
+    const workbook = new ExcelJS.Workbook();
+
+    workbook.creator = "MobiShop";
+    workbook.subject = "Sales Invoice Report";
+    workbook.title = "MobiShop Sales Report";
+    workbook.created = new Date();
+
+    // Tạo worksheet
+    const worksheet = workbook.addWorksheet(
+      "Danh sach hoa don"
+    );
+
+    // Khai báo các cột
+    worksheet.columns = [
+      { header: "Mã hóa đơn", key: "invoiceNumber", width: 28 },
+      { header: "Ngày bán", key: "createdAt", width: 22 },
+      { header: "Khách hàng", key: "customer", width: 25 },
+      { header: "Số điện thoại", key: "phone", width: 18 },
+      { header: "Nhân viên", key: "cashier", width: 24 },
+      { header: "Sản phẩm", key: "products", width: 50 },
+      { header: "Tạm tính", key: "subTotal", width: 18 },
+      { header: "Giảm giá", key: "discountAmount", width: 18 },
+      { header: "Tổng tiền", key: "totalAmount", width: 20 },
+      { header: "Phương thức thanh toán", key: "paymentMethod", width: 24 },
+      { header: "Trạng thái thanh toán", key: "paymentStatus", width: 24 },
+      { header: "Trạng thái hóa đơn", key: "status", width: 22 },
+      { header: "Lý do hủy", key: "cancellationReason", width: 35 },
+      { header: "Thời điểm hủy", key: "cancelledAt", width: 22 },
+      { header: "Người hủy", key: "cancelledBy", width: 24 },
+    ];
+
+    // Định dạng hàng tiêu đề
+    const headerRow = worksheet.getRow(1);
+
+    headerRow.font = {
+      bold: true,
+      color: { argb: "FFFFFFFF" },
+      size: 11,
+    };
+
+    headerRow.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF2563EB" },
+    };
+
+    headerRow.alignment = {
+      vertical: "middle",
+      horizontal: "center",
+      wrapText: true,
+    };
+
+    headerRow.height = 30;
+
+    // Chuyển phương thức thanh toán sang tiếng Việt
+    const paymentMethodLabels = {
+      cash: "Tiền mặt",
+      bank_transfer: "Chuyển khoản",
+      card: "Thẻ",
+      e_wallet: "Ví điện tử",
+    };
+
+    const paymentStatusLabels = {
+      unpaid: "Chưa thanh toán",
+      paid: "Đã thanh toán",
+      refunded: "Đã hoàn tiền",
+    };
+
+    const saleStatusLabels = {
+      completed: "Hoàn thành",
+      cancelled: "Đã hủy",
+    };
+
+    // Đưa dữ liệu hóa đơn vào worksheet
+    for (const sale of sales) {
+      const products = sale.items
+        .map((item) => {
+          return `${item.productName} - SL: ${item.quantity}`;
+        })
+        .join("; ");
+
+      worksheet.addRow({
+        invoiceNumber: sale.invoiceNumber,
+
+        createdAt: sale.createdAt
+          ? new Date(sale.createdAt)
+          : null,
+
+        customer: sale.customer?.name || "Khách lẻ",
+
+        phone: sale.customer?.phone || "",
+
+        cashier: sale.cashier?.name || "",
+
+        products,
+
+        subTotal: sale.subTotal,
+
+        discountAmount: sale.discountAmount,
+
+        totalAmount: sale.totalAmount,
+
+        paymentMethod:
+          paymentMethodLabels[sale.paymentMethod] ||
+          sale.paymentMethod,
+
+        paymentStatus:
+          paymentStatusLabels[sale.paymentStatus] ||
+          sale.paymentStatus,
+
+        status:
+          saleStatusLabels[sale.status] ||
+          sale.status,
+
+        cancellationReason:
+          sale.cancellationReason || "",
+
+        cancelledAt: sale.cancelledAt
+          ? new Date(sale.cancelledAt)
+          : null,
+
+        cancelledBy: sale.cancelledBy?.name || "",
+      });
+    }
+
+    // Định dạng ngày bán
+    worksheet.getColumn(2).numFmt = "dd/mm/yyyy hh:mm";
+
+    // Định dạng tiền Việt Nam
+    for (const columnNumber of [7, 8, 9]) {
+      worksheet.getColumn(columnNumber).numFmt =
+        '#,##0 "VNĐ"';
+    }
+
+    // Căn chỉnh dữ liệu
+    worksheet.eachRow((row, rowNumber) => {
+      if (rowNumber > 1) {
+        row.alignment = {
+          vertical: "middle",
+          wrapText: true,
+        };
+
+        row.height = 25;
+      }
+    });
+
+    // Định dạng thời điểm hủy
+    worksheet.getColumn(14).numFmt = "dd/mm/yyyy hh:mm";
+
+    // Bật bộ lọc
+    worksheet.autoFilter = {
+      from: "A1",
+      to: "O1",
+    };
+
+    // Cố định hàng tiêu đề
+    worksheet.views = [
+      {
+        state: "frozen",
+        ySplit: 1,
+      },
+    ];
+
+    // Tạo file Excel trong bộ nhớ
+    const buffer = await workbook.xlsx.writeBuffer();
+
+    const date = new Date().toISOString().slice(0, 10);
+    const fileName = `MobiShop_Sales_Report_${date}.xlsx`;
+
+    // Thiết lập HTTP headers để tải file
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${fileName}"`
+    );
+
+    res.setHeader("Cache-Control", "no-store");
+
+    return res.status(200).send(Buffer.from(buffer));
+
+  } catch (error) {
+    console.error("Export sales Excel error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to export sales Excel",
+    });
   }
 };
