@@ -2,11 +2,13 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import cookieParser from "cookie-parser";
 
 // Import các nhóm API
 import productRoutes from "./routes/productRoutes.js";
 import customerRoutes from "./routes/customerRoutes.js";
 import supplierRoutes from "./routes/supplierRoutes.js";
+import authRoutes from "./routes/authRoutes.js";
 
 const app = express();
 
@@ -21,10 +23,13 @@ app.use(
   })
 );
 
-// 3. Cho phép đọc dữ liệu JSON từ request
+// 3. Đọc dữ liệu JSON
 app.use(express.json());
 
-// 4. API kiểm tra trạng thái máy chủ
+// 4. Đọc cookie từ request
+app.use(cookieParser());
+
+// 5. API kiểm tra trạng thái máy chủ
 app.get("/api/health", (req, res) => {
   res.status(200).json({
     success: true,
@@ -33,16 +38,19 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// 5. Kết nối API quản lý sản phẩm
+// 6. API quản lý sản phẩm
 app.use("/api/products", productRoutes);
 
-// 6. Kết nối API quản lý khách hàng
+// 7. API quản lý khách hàng
 app.use("/api/customers", customerRoutes);
 
-// 7. Kết nối API quản lý nhà cung cấp
+// 8. API quản lý nhà cung cấp
 app.use("/api/suppliers", supplierRoutes);
 
-// 8. Xử lý API không tồn tại
+// 9. API xác thực tài khoản
+app.use("/api/auth", authRoutes);
+
+// 10. Xử lý API không tồn tại
 app.use((req, res) => {
   res.status(404).json({
     success: false,

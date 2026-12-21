@@ -9,17 +9,25 @@ import {
   deleteProduct,
 } from "../controllers/productController.js";
 
+import {
+  protect,
+  authorize,
+} from "../middlewares/authMiddleware.js";
+
 const router = express.Router();
 
-// Lấy danh sách và thêm sản phẩm
+// Tất cả API sản phẩm yêu cầu đăng nhập
+router.use(protect);
+
+// Danh sách và thêm sản phẩm
 router.route("/")
   .get(getProducts)
   .post(createProduct);
 
-// Xem, sửa và xóa sản phẩm theo ID
+// Xem, cập nhật và xóa sản phẩm
 router.route("/:id")
   .get(getProductById)
   .put(updateProduct)
-  .delete(deleteProduct);
+  .delete(authorize("admin"), deleteProduct);
 
 export default router;

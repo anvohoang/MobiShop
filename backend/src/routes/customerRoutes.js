@@ -9,14 +9,19 @@ import {
   deleteCustomer,
 } from "../controllers/customerController.js";
 
+import { protect } from "../middlewares/authMiddleware.js";
+
 const router = express.Router();
 
-// Lấy danh sách và thêm khách hàng
+// Yêu cầu đăng nhập
+router.use(protect);
+
+// Danh sách và thêm khách hàng
 router.route("/")
   .get(getCustomers)
   .post(createCustomer);
 
-// Xem, sửa và xóa khách hàng theo ID
+// Chi tiết, cập nhật và xóa
 router.route("/:id")
   .get(getCustomerById)
   .put(updateCustomer)
