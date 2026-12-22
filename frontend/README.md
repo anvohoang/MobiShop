@@ -1,36 +1,125 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
-## Getting Started
+# MobiShop - Frontend
 
-First, run the development server:
+Giao diện người dùng của hệ thống quản lý cửa hàng thiết bị di động MobiShop.
+
+## 1. Công nghệ sử dụng
+
+- Next.js App Router
+- React và TypeScript
+- Tailwind CSS
+- Lucide React
+- REST API kết nối với backend ExpressJS
+- JWT Authentication
+
+## 2. Yêu cầu môi trường
+
+- Node.js
+- npm
+- Backend MobiShop đang hoạt động
+- MongoDB được cấu hình trong backend
+
+## 3. Cài đặt dự án
+
+Mở Terminal tại thư mục frontend:
+
+```bash
+npm install
+```
+
+Tạo file `.env.local` từ `.env.example` nếu chưa có:
+
+```bash
+cp .env.example .env.local
+```
+
+Cấu hình địa chỉ backend trong `.env.local`:
+
+```env
+NEXT_PUBLIC_API_URL=http://localhost:5000/api
+```
+
+Không đưa file `.env.local` lên GitHub.
+
+## 4. Chạy ứng dụng
+
+Khởi động backend trước, sau đó chạy frontend:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Mở trình duyệt tại:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```text
+http://localhost:3000
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## 5. Kiểm tra mã nguồn
 
-## Learn More
+Chạy ESLint:
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+npm run lint
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Kiểm tra bản build:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm run build
+```
 
-## Deploy on Vercel
+## 6. Các chức năng chính
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+| Trang | Chức năng |
+|---|---|
+| `/` | Dashboard thống kê |
+| `/login` | Đăng nhập |
+| `/products` | Quản lý sản phẩm |
+| `/products/new` | Thêm sản phẩm |
+| `/products/[id]/edit` | Chỉnh sửa sản phẩm |
+| `/categories` | Quản lý danh mục |
+| `/customers` | Quản lý khách hàng |
+| `/suppliers` | Quản lý nhà cung cấp |
+| `/sales` | Bán hàng và quản lý hóa đơn |
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 7. Cấu trúc thư mục
+
+```text
+frontend/
+├── public/
+├── src/
+│   ├── app/
+│   ├── components/
+│   ├── contexts/
+│   ├── lib/
+│   └── types/
+├── .env.example
+├── package.json
+└── README.md
+```
+
+## 8. Kết nối Backend
+
+Frontend sử dụng REST API của ExpressJS.
+
+Các nhóm API chính:
+
+- Authentication
+- Products
+- Categories
+- Customers
+- Suppliers
+- Sales
+- Upload hình ảnh
+- Export báo cáo Excel
+
+Các yêu cầu cần xác thực sử dụng Access Token. Người dùng được phân quyền theo vai trò Admin và Staff.
+
+## 9. Lưu ý
+
+- Backend mặc định chạy tại `http://localhost:5000`.
+- Frontend mặc định chạy tại `http://localhost:3000`.
+- Cần cấu hình CORS phù hợp ở backend.
+- Không chia sẻ Access Token, Refresh Token hoặc thông tin kết nối cơ sở dữ liệu.
+- Dữ liệu nghiệp vụ được lưu trữ ở MongoDB thông qua backend.
