@@ -33,6 +33,14 @@ import {
 
 import type { PaymentMethod, Sale } from "@/types/sale";
 
+import {
+  calculateCartSubtotal,
+  calculateDiscountedTotal,
+  formatVndCurrency as formatCurrency,
+  isValidDiscount,
+  isValidStockQuantity,
+} from "@/lib/sales-utils";
+
 type ProductOption = {
   _id: string;
   name: string;
@@ -60,13 +68,6 @@ const paymentLabels: Record<PaymentMethod, string> = {
   card: "Thẻ",
   e_wallet: "Ví điện tử",
 };
-
-const formatCurrency = (amount: number) =>
-  new Intl.NumberFormat("vi-VN", {
-    style: "currency",
-    currency: "VND",
-    maximumFractionDigits: 0,
-  }).format(amount);
 
 const formatDate = (value: string) => {
   const date = new Date(value);
@@ -131,7 +132,7 @@ export default function SalesPage() {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  // Trạng thái chi tiết hóa đơn
+  // Trạng thái xem chi tiết hóa đơn
   const [expandedSaleId, setExpandedSaleId] = useState<string | null>(null);
 
   // Trạng thái hủy hóa đơn
@@ -140,7 +141,7 @@ export default function SalesPage() {
   const [cancelError, setCancelError] = useState("");
   const [canceling, setCanceling] = useState(false);
 
-  // Tải danh sách hóa đơn, sản phẩm và khách hàng
+  // Tải dữ liệu từ backend
   const fetchAllData = useCallback(async () => {
     const [
       salesResponse,
@@ -251,7 +252,6 @@ export default function SalesPage() {
           throw error;
         }
 
-        // Làm mới Access Token rồi thử xuất lại
         const newToken = await refreshSession();
 
         if (!newToken) {
@@ -269,7 +269,6 @@ export default function SalesPage() {
         throw new Error("File Excel tải về bị trống.");
       }
 
-      // Tạo đường dẫn tải file
       const objectUrl = URL.createObjectURL(file.blob);
       const link = document.createElement("a");
 
@@ -296,19 +295,20 @@ export default function SalesPage() {
     }
   };
 
-  // Tính tổng tiền hàng trong giỏ
+  // Tính tổng tiền bằng hàm đã được kiểm thử
   const subTotal = useMemo(() => {
-    return cart.reduce((total, item) => {
-      const product = products.find(
-        (entry) => entry._id === item.productId,
-      );
+    return calculateCartSubtotal(
+      cart.map((item) => {
+        const product = products.find(
+          (entry) => entry._id === item.productId,
+        );
 
-      return total + (
-        product
-          ? product.sellingPrice * item.quantity
-          : 0
-      );
-    }, 0);
+        return {
+          unitPrice: product?.sellingPrice ?? 0,
+          quantity: item.quantity,
+        };
+      }),
+    );
   }, [cart, products]);
 
   const discountAmount =
@@ -316,13 +316,17 @@ export default function SalesPage() {
       ? 0
       : Number(discountInput);
 
-  const discountValid =
-    Number.isSafeInteger(discountAmount) &&
-    discountAmount >= 0 &&
-    discountAmount <= subTotal;
+  // Kiểm tra giảm giá bằng hàm đã được kiểm thử
+  const discountValid = isValidDiscount(
+    subTotal,
+    discountAmount,
+  );
 
-  const totalAmount =
-    subTotal - (discountValid ? discountAmount : 0);
+  // Tính tổng thanh toán bằng hàm đã được kiểm thử
+  const totalAmount = calculateDiscountedTotal(
+    subTotal,
+    discountValid ? discountAmount : 0,
+  );
 
   // Thêm sản phẩm vào giỏ hàng
   const addToCart = () => {
@@ -356,7 +360,8 @@ export default function SalesPage() {
     const nextQuantity =
       quantity + (existingItem?.quantity || 0);
 
-    if (nextQuantity > product.stock) {
+    // Kiểm tra tồn kho bằng hàm đã được kiểm thử
+    if (!isValidStockQuantity(nextQuantity, product.stock)) {
       setFormError(
         `Sản phẩm ${product.name} chỉ còn ${product.stock} sản phẩm.`,
       );
@@ -400,9 +405,7 @@ export default function SalesPage() {
 
     if (
       !product ||
-      !Number.isSafeInteger(quantity) ||
-      quantity <= 0 ||
-      quantity > product.stock
+      !isValidStockQuantity(quantity, product.stock)
     ) {
       setFormError(
         "Số lượng không hợp lệ hoặc vượt quá tồn kho.",
@@ -428,6 +431,7 @@ export default function SalesPage() {
         (item) => item.productId !== productId,
       ),
     );
+
     setFormError("");
   };
 
@@ -453,16 +457,14 @@ export default function SalesPage() {
       return;
     }
 
-    if (
-      !discountValid ||
-      !Number.isSafeInteger(discountAmount)
-    ) {
+    if (!discountValid) {
       setFormError(
         "Giảm giá phải là số nguyên không âm và không vượt quá tạm tính.",
       );
       return;
     }
 
+    // Kiểm tra lại tồn kho trước khi gửi yêu cầu
     for (const item of cart) {
       const product = products.find(
         (entry) => entry._id === item.productId,
@@ -470,9 +472,7 @@ export default function SalesPage() {
 
       if (
         !product ||
-        !Number.isSafeInteger(item.quantity) ||
-        item.quantity <= 0 ||
-        item.quantity > product.stock
+        !isValidStockQuantity(item.quantity, product.stock)
       ) {
         setFormError(
           "Sản phẩm hoặc số lượng không hợp lệ. Hãy kiểm tra lại giỏ hàng.",
@@ -539,20 +539,12 @@ export default function SalesPage() {
     setCancelError("");
 
     try {
-      const response = await cancelSale(
+      await cancelSale(
         apiRequestWithAuth,
         cancelTarget._id,
         {
           cancellationReason: reason,
         },
-      );
-
-      setSales((current) =>
-        current.map((sale) =>
-          sale._id === cancelTarget._id
-            ? response.data
-            : sale,
-        ),
       );
 
       setCancelTarget(null);
@@ -562,10 +554,12 @@ export default function SalesPage() {
         `Đã hủy hóa đơn ${cancelTarget.invoiceNumber}.`,
       );
 
-      // Cập nhật lại tồn kho sản phẩm
+      // Tải lại dữ liệu và tồn kho sau khi hủy
       const data = await fetchAllData();
-      setProducts(data.products);
+
       setSales(data.sales);
+      setProducts(data.products);
+      setCustomers(data.customers);
     } catch (error) {
       setCancelError(
         error instanceof Error
@@ -617,13 +611,13 @@ export default function SalesPage() {
             <h1 className="text-2xl font-bold text-slate-900">
               Bán hàng và hóa đơn
             </h1>
+
             <p className="mt-1 text-sm text-slate-500">
               Tạo hóa đơn, theo dõi giao dịch và quản lý đơn hàng.
             </p>
           </div>
 
           <div className="flex flex-wrap gap-2">
-
             <button
               type="button"
               onClick={() => {
@@ -724,18 +718,16 @@ export default function SalesPage() {
 
         {/* Thống kê */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="flex items-center justify-between">
-              <p className="text-sm text-slate-500">
-                Tổng hóa đơn
-              </p>
+              <p className="text-sm text-slate-500">Tổng hóa đơn</p>
               <Receipt size={22} className="text-blue-600" />
             </div>
 
             <p className="mt-3 text-2xl font-bold text-slate-900">
               {sales.length}
             </p>
+
             <p className="mt-1 text-xs text-slate-400">
               Hóa đơn đã tải
             </p>
@@ -783,7 +775,6 @@ export default function SalesPage() {
 
         {/* Danh sách hóa đơn */}
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-
           <div className="border-b border-slate-100 p-5">
             <div className="flex items-center gap-3 rounded-xl border border-slate-200 px-4">
               <Search size={19} className="text-slate-400" />
@@ -800,7 +791,6 @@ export default function SalesPage() {
 
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1000px] text-left text-sm">
-
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="px-5 py-4">Mã hóa đơn</th>
@@ -852,7 +842,6 @@ export default function SalesPage() {
                   <Fragment key={sale._id}>
                     <tbody className="border-t border-slate-100">
                       <tr className="hover:bg-slate-50">
-
                         <td className="px-5 py-4 font-semibold text-blue-700">
                           {sale.invoiceNumber}
                         </td>
@@ -898,7 +887,6 @@ export default function SalesPage() {
 
                         <td className="px-5 py-4">
                           <div className="flex items-center gap-2">
-
                             <button
                               type="button"
                               onClick={() =>
@@ -939,11 +927,11 @@ export default function SalesPage() {
                         <tr>
                           <td colSpan={8} className="px-5 py-5">
                             <div className="space-y-4">
-
                               <div>
                                 <p className="font-semibold text-slate-800">
                                   Chi tiết hóa đơn {sale.invoiceNumber}
                                 </p>
+
                                 <p className="mt-1 text-xs text-slate-500">
                                   Khách hàng: {getCustomerName(sale)}
                                 </p>
@@ -997,7 +985,9 @@ export default function SalesPage() {
 
                                 <div className="flex justify-between text-slate-500">
                                   <span>Giảm giá</span>
-                                  <span>{formatCurrency(sale.discountAmount)}</span>
+                                  <span>
+                                    {formatCurrency(sale.discountAmount)}
+                                  </span>
                                 </div>
 
                                 <div className="flex justify-between border-t border-slate-200 pt-2 font-bold text-slate-900">
@@ -1043,7 +1033,6 @@ export default function SalesPage() {
               aria-labelledby="create-sale-title"
               className="my-auto w-full max-w-3xl rounded-2xl bg-white shadow-2xl"
             >
-
               <div className="flex items-center justify-between border-b border-slate-100 p-5">
                 <div>
                   <h2
@@ -1070,7 +1059,6 @@ export default function SalesPage() {
               </div>
 
               <div className="max-h-[72vh] space-y-6 overflow-y-auto p-5">
-
                 {/* Chọn khách hàng */}
                 <section>
                   <label className="text-sm font-semibold text-slate-700">
@@ -1197,6 +1185,7 @@ export default function SalesPage() {
                                   <p className="font-semibold text-slate-700">
                                     {product.name}
                                   </p>
+
                                   <p className="mt-1 text-xs text-slate-400">
                                     {product.sku}
                                   </p>
@@ -1253,7 +1242,7 @@ export default function SalesPage() {
                   </div>
                 </section>
 
-                {/* Phương thức thanh toán và giảm giá */}
+                {/* Thanh toán và giảm giá */}
                 <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label className="text-sm font-semibold text-slate-700">
@@ -1318,7 +1307,7 @@ export default function SalesPage() {
                   </p>
                 </section>
 
-                {/* Tổng tiền */}
+                {/* Tổng thanh toán */}
                 <section className="rounded-xl bg-slate-50 p-4">
                   <div className="flex justify-between text-sm text-slate-500">
                     <span>Tạm tính</span>
@@ -1336,6 +1325,7 @@ export default function SalesPage() {
 
                   <div className="mt-3 flex justify-between border-t border-slate-200 pt-3 text-base font-bold text-slate-900">
                     <span>Khách phải thanh toán</span>
+
                     <span className="text-blue-700">
                       {formatCurrency(totalAmount)}
                     </span>
@@ -1367,8 +1357,7 @@ export default function SalesPage() {
                   disabled={
                     saving ||
                     cart.length === 0 ||
-                    !discountValid ||
-                    !Number.isSafeInteger(discountAmount)
+                    !discountValid
                   }
                   onClick={() => void handleCreateSale()}
                   className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
