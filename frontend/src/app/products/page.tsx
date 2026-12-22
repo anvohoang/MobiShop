@@ -2,6 +2,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Search,
   RefreshCw,
@@ -9,6 +10,7 @@ import {
   Package,
   AlertCircle,
   Boxes,
+  Plus,
 } from "lucide-react";
 
 import AppShell from "@/components/layout/app-shell";
@@ -44,7 +46,10 @@ function getCategoryName(product: Product) {
 
 function getStockStatus(product: Product) {
   if (product.stock === 0) {
-    return { label: "Hết hàng", style: "bg-red-50 text-red-600" };
+    return {
+      label: "Hết hàng",
+      style: "bg-red-50 text-red-600",
+    };
   }
 
   if (product.stock <= product.lowStockThreshold) {
@@ -74,7 +79,7 @@ export default function ProductsPage() {
     [apiRequestWithAuth],
   );
 
-  // Dùng cho nút Làm mới và Thử tải lại
+  // Tải lại danh sách sản phẩm
   const loadProducts = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -123,12 +128,13 @@ export default function ProductsPage() {
     };
   }, [fetchProducts]);
 
-
+  // Danh sách danh mục có trong dữ liệu
   const categories = useMemo(
     () => Array.from(new Set(products.map(getCategoryName))),
     [products],
   );
 
+  // Tìm kiếm và lọc sản phẩm
   const filteredProducts = useMemo(() => {
     const keyword = search.trim().toLowerCase();
 
@@ -158,7 +164,8 @@ export default function ProductsPage() {
   return (
     <AppShell>
       <div className="space-y-6">
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        {/* Tiêu đề và nút chức năng */}
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">
               Quản lý sản phẩm
@@ -168,17 +175,31 @@ export default function ProductsPage() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void loadProducts()}
-            disabled={loading}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-          >
-            <RefreshCw size={17} className={loading ? "animate-spin" : ""} />
-            Làm mới
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/products/new"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
+            >
+              <Plus size={18} />
+              Thêm sản phẩm
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => void loadProducts()}
+              disabled={loading}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RefreshCw
+                size={17}
+                className={loading ? "animate-spin" : ""}
+              />
+              Làm mới
+            </button>
+          </div>
         </div>
 
+        {/* Thống kê sản phẩm */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="flex items-center justify-between">
@@ -211,7 +232,9 @@ export default function ProductsPage() {
           </div>
         </div>
 
+        {/* Bảng danh sách */}
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          {/* Tìm kiếm và lọc */}
           <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row">
             <div className="flex flex-1 items-center gap-3 rounded-xl border border-slate-200 px-4">
               <Search size={19} className="shrink-0 text-slate-400" />
@@ -238,12 +261,16 @@ export default function ProductsPage() {
             </select>
           </div>
 
+          {/* Hiển thị lỗi */}
           {error && (
             <div
               role="alert"
               className="m-5 rounded-xl border border-red-200 bg-red-50 p-4"
             >
-              <p className="text-sm font-medium text-red-700">{error}</p>
+              <p className="text-sm font-medium text-red-700">
+                {error}
+              </p>
+
               <button
                 type="button"
                 onClick={() => void loadProducts()}
@@ -254,6 +281,7 @@ export default function ProductsPage() {
             </div>
           )}
 
+          {/* Bảng dữ liệu */}
           <div className="overflow-x-auto">
             <table className="w-full min-w-[850px] text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
@@ -270,7 +298,10 @@ export default function ProductsPage() {
               <tbody className="divide-y divide-slate-100">
                 {loading ? (
                   <tr>
-                    <td colSpan={6} className="px-5 py-12 text-center text-slate-500">
+                    <td
+                      colSpan={6}
+                      className="px-5 py-12 text-center text-slate-500"
+                    >
                       Đang tải danh sách sản phẩm...
                     </td>
                   </tr>
@@ -298,12 +329,16 @@ export default function ProductsPage() {
                     const stockStatus = getStockStatus(product);
 
                     return (
-                      <tr key={product._id} className="hover:bg-slate-50">
+                      <tr
+                        key={product._id}
+                        className="hover:bg-slate-50"
+                      >
                         <td className="px-5 py-4">
                           <div className="flex items-center gap-3">
                             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
                               <Smartphone size={21} />
                             </div>
+
                             <div>
                               <p className="font-semibold text-slate-800">
                                 {product.name}
@@ -338,6 +373,7 @@ export default function ProductsPage() {
                             >
                               {stockStatus.label}
                             </span>
+
                             {!product.isActive && (
                               <span className="text-xs text-slate-400">
                                 Ngừng kinh doanh
