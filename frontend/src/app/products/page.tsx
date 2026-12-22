@@ -12,11 +12,14 @@ import {
   Boxes,
   Plus,
   Pencil,
+  Trash2,
+  X,
+  Loader2,
 } from "lucide-react";
 
 import AppShell from "@/components/layout/app-shell";
 import { useAuth } from "@/contexts/auth-context";
-import { getProducts } from "@/lib/product-api";
+import { getProducts, deleteProduct } from "@/lib/product-api";
 import type { Product } from "@/types/product";
 
 const categoryLabels: Record<string, string> = {
@@ -47,10 +50,7 @@ function getCategoryName(product: Product) {
 
 function getStockStatus(product: Product) {
   if (product.stock === 0) {
-    return {
-      label: "Hết hàng",
-      style: "bg-red-50 text-red-600",
-    };
+    return { label: "Hết hàng", style: "bg-red-50 text-red-600" };
   }
 
   if (product.stock <= product.lowStockThreshold) {
@@ -67,13 +67,19 @@ function getStockStatus(product: Product) {
 }
 
 export default function ProductsPage() {
-  const { apiRequestWithAuth } = useAuth();
+  const { apiRequestWithAuth, user } = useAuth();
 
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
+  const isAdmin = user?.role === "admin";
 
   const fetchProducts = useCallback(
     () => getProducts(apiRequestWithAuth),
@@ -103,9 +109,7 @@ export default function ProductsPage() {
 
     fetchProducts()
       .then((response) => {
-        if (!cancelled) {
-          setProducts(response.data);
-        }
+        if (!cancelled) setProducts(response.data);
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -117,9 +121,7 @@ export default function ProductsPage() {
         }
       })
       .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
+        if (!cancelled) setLoading(false);
       });
 
     return () => {
@@ -158,10 +160,35 @@ export default function ProductsPage() {
     (product) => product.isActive,
   ).length;
 
+  // Xóa sản phẩm thông qua API, chỉ Admin mới được phép
+  const handleDelete = async () => {
+    if (!deleteTarget || !isAdmin) return;
+
+    setDeleting(true);
+    setDeleteError("");
+
+    try {
+      await deleteProduct(apiRequestWithAuth, deleteTarget._id);
+
+      setProducts((current) =>
+        current.filter((item) => item._id !== deleteTarget._id),
+      );
+
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error
+          ? err.message
+          : "Không thể xóa sản phẩm.",
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <AppShell>
       <div className="space-y-6">
-        {/* Tiêu đề */}
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">
@@ -175,7 +202,7 @@ export default function ProductsPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/products/new"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700"
             >
               <Plus size={18} />
               Thêm sản phẩm
@@ -185,7 +212,7 @@ export default function ProductsPage() {
               type="button"
               onClick={() => void loadProducts()}
               disabled={loading}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               <RefreshCw
                 size={17}
@@ -196,7 +223,6 @@ export default function ProductsPage() {
           </div>
         </div>
 
-        {/* Thống kê */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="flex items-center justify-between">
@@ -229,7 +255,6 @@ export default function ProductsPage() {
           </div>
         </div>
 
-        {/* Bảng sản phẩm */}
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row">
             <div className="flex flex-1 items-center gap-3 rounded-xl border border-slate-200 px-4">
@@ -262,9 +287,7 @@ export default function ProductsPage() {
               role="alert"
               className="m-5 rounded-xl border border-red-200 bg-red-50 p-4"
             >
-              <p className="text-sm font-medium text-red-700">
-                {error}
-              </p>
+              <p className="text-sm font-medium text-red-700">{error}</p>
               <button
                 type="button"
                 onClick={() => void loadProducts()}
@@ -276,7 +299,7 @@ export default function ProductsPage() {
           )}
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[950px] text-left text-sm">
+            <table className="w-full min-w-[1050px] text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="px-5 py-4 font-semibold">Sản phẩm</th>
@@ -369,13 +392,29 @@ export default function ProductsPage() {
                         </td>
 
                         <td className="px-5 py-4">
-                          <Link
-                            href={`/products/${product._id}/edit`}
-                            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-blue-600 transition hover:bg-blue-50"
-                          >
-                            <Pencil size={15} />
-                            Chỉnh sửa
-                          </Link>
+                          <div className="flex items-center gap-2">
+                            <Link
+                              href={`/products/${product._id}/edit`}
+                              aria-label={`Chỉnh sửa ${product.name}`}
+                              className="rounded-lg border border-slate-200 p-2 text-blue-600 hover:bg-blue-50"
+                            >
+                              <Pencil size={16} />
+                            </Link>
+
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                aria-label={`Xóa ${product.name}`}
+                                onClick={() => {
+                                  setDeleteError("");
+                                  setDeleteTarget(product);
+                                }}
+                                className="rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50"
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -389,6 +428,81 @@ export default function ProductsPage() {
             Hiển thị {filteredProducts.length} / {products.length} sản phẩm
           </div>
         </section>
+
+        {/* Hộp thoại xác nhận xóa */}
+        {deleteTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-product-title"
+              className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-red-50 text-red-600">
+                  <Trash2 size={21} />
+                </div>
+
+                <button
+                  type="button"
+                  aria-label="Đóng hộp thoại"
+                  disabled={deleting}
+                  onClick={() => setDeleteTarget(null)}
+                  className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
+                >
+                  <X size={19} />
+                </button>
+              </div>
+
+              <h2
+                id="delete-product-title"
+                className="text-lg font-bold text-slate-900"
+              >
+                Xác nhận xóa sản phẩm
+              </h2>
+
+              <p className="mt-2 text-sm leading-6 text-slate-500">
+                Bạn có chắc chắn muốn xóa sản phẩm{" "}
+                <strong className="text-slate-800">
+                  {deleteTarget.name}
+                </strong>
+                ? Thao tác này không thể hoàn tác.
+              </p>
+
+              {deleteError && (
+                <div
+                  role="alert"
+                  className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-600"
+                >
+                  {deleteError}
+                </div>
+              )}
+
+              <div className="mt-6 flex justify-end gap-3">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setDeleteTarget(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Hủy
+                </button>
+
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => void handleDelete()}
+                  className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {deleting && (
+                    <Loader2 size={16} className="animate-spin" />
+                  )}
+                  {deleting ? "Đang xóa..." : "Xóa sản phẩm"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </AppShell>
   );
