@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { apiRequest } from "@/lib/api";
+import { ApiError, apiRequest } from "@/lib/api";
 
 export type AuthUser = {
   id: string;
@@ -35,7 +35,11 @@ type AuthContextType = {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
-  refreshSession: () => Promise<boolean>;
+  refreshSession: () => Promise<string | null>;
+  apiRequestWithAuth: <T>(
+    path: string,
+    options?: RequestInit,
+  ) => Promise<T>;
 };
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -45,8 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Lấy Access Token mới bằng Refresh Token trong HttpOnly Cookie
-  const refreshSession = useCallback(async () => {
+  const refreshSession = useCallback(async (): Promise<string | null> => {
     try {
       const response = await apiRequest<AuthResponse>("/auth/refresh", {
         method: "POST",
@@ -55,15 +58,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAccessToken(response.accessToken);
       setUser(response.data);
 
-      return true;
+      return response.accessToken;
     } catch {
       setAccessToken(null);
       setUser(null);
-      return false;
+      return null;
     }
   }, []);
 
-  // Khôi phục phiên đăng nhập khi tải lại trang
   useEffect(() => {
     let mounted = true;
 
@@ -82,7 +84,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshSession]);
 
-  // Đăng nhập
   const login = useCallback(
     async (email: string, password: string) => {
       const response = await apiRequest<AuthResponse>("/auth/login", {
@@ -96,7 +97,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  // Đăng xuất
   const logout = useCallback(async () => {
     try {
       await apiRequest("/auth/logout", {
@@ -108,6 +108,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Gọi API có xác thực và tự thử làm mới token khi nhận lỗi 401
+  const apiRequestWithAuth = useCallback(
+    async <T,>(
+      path: string,
+      options: RequestInit = {},
+    ): Promise<T> => {
+      let token = accessToken;
+
+      if (!token) {
+        token = await refreshSession();
+      }
+
+      if (!token) {
+        throw new ApiError(
+          "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+          401,
+          null,
+        );
+      }
+
+      try {
+        return await apiRequest<T>(path, {
+          ...options,
+          accessToken: token,
+        });
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 401) {
+          throw error;
+        }
+
+        const newToken = await refreshSession();
+
+        if (!newToken) {
+          throw new ApiError(
+            "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+            401,
+            error.payload,
+          );
+        }
+
+        return apiRequest<T>(path, {
+          ...options,
+          accessToken: newToken,
+        });
+      }
+    },
+    [accessToken, refreshSession],
+  );
+
   const value = useMemo(
     () => ({
       user,
@@ -117,8 +166,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       logout,
       refreshSession,
+      apiRequestWithAuth,
     }),
-    [user, accessToken, isLoading, login, logout, refreshSession],
+    [
+      user,
+      accessToken,
+      isLoading,
+      login,
+      logout,
+      refreshSession,
+      apiRequestWithAuth,
+    ],
   );
 
   return (
