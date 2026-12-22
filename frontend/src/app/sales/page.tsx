@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Search,
   Plus,
@@ -14,17 +14,21 @@ import {
   Eye,
   Ban,
   CalendarDays,
+  Download,
 } from "lucide-react";
 
 import AppShell from "@/components/layout/app-shell";
 import { useAuth } from "@/contexts/auth-context";
+import { ApiError } from "@/lib/api";
 
 import { getProducts } from "@/lib/product-api";
 import { getCustomers } from "@/lib/customer-api";
+
 import {
   getSales,
   createSale,
   cancelSale,
+  downloadSalesExcel,
 } from "@/lib/sale-api";
 
 import type { PaymentMethod, Sale } from "@/types/sale";
@@ -64,11 +68,18 @@ const formatCurrency = (amount: number) =>
     maximumFractionDigits: 0,
   }).format(amount);
 
-const formatDate = (value: string) =>
-  new Intl.DateTimeFormat("vi-VN", {
+const formatDate = (value: string) => {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Không xác định";
+  }
+
+  return new Intl.DateTimeFormat("vi-VN", {
     dateStyle: "short",
     timeStyle: "short",
-  }).format(new Date(value));
+  }).format(date);
+};
 
 function getCustomerName(sale: Sale) {
   if (sale.customer && typeof sale.customer === "object") {
@@ -85,7 +96,13 @@ function getStatusStyle(status: Sale["status"]) {
 }
 
 export default function SalesPage() {
-  const { apiRequestWithAuth, user } = useAuth();
+  const {
+    apiRequestWithAuth,
+    user,
+    accessToken,
+    refreshSession,
+  } = useAuth();
+
   const isAdmin = user?.role === "admin";
 
   const [sales, setSales] = useState<Sale[]>([]);
@@ -97,6 +114,11 @@ export default function SalesPage() {
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
 
+  // Trạng thái xuất Excel
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
+
+  // Trạng thái tạo hóa đơn
   const [createOpen, setCreateOpen] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [selectedProductId, setSelectedProductId] = useState("");
@@ -109,21 +131,26 @@ export default function SalesPage() {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  // Trạng thái chi tiết hóa đơn
   const [expandedSaleId, setExpandedSaleId] = useState<string | null>(null);
 
+  // Trạng thái hủy hóa đơn
   const [cancelTarget, setCancelTarget] = useState<Sale | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState("");
   const [canceling, setCanceling] = useState(false);
 
-  // Lấy dữ liệu bán hàng, sản phẩm và khách hàng
+  // Tải danh sách hóa đơn, sản phẩm và khách hàng
   const fetchAllData = useCallback(async () => {
-    const [salesResponse, productsResponse, customersResponse] =
-      await Promise.all([
-        getSales(apiRequestWithAuth),
-        getProducts(apiRequestWithAuth),
-        getCustomers(apiRequestWithAuth),
-      ]);
+    const [
+      salesResponse,
+      productsResponse,
+      customersResponse,
+    ] = await Promise.all([
+      getSales(apiRequestWithAuth),
+      getProducts(apiRequestWithAuth),
+      getCustomers(apiRequestWithAuth),
+    ]);
 
     return {
       sales: salesResponse.data,
@@ -148,14 +175,14 @@ export default function SalesPage() {
         setProducts(data.products);
         setCustomers(data.customers);
       })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setLoadError(
-            err instanceof Error
-              ? err.message
-              : "Không thể tải dữ liệu bán hàng.",
-          );
-        }
+      .catch((error: unknown) => {
+        if (cancelled) return;
+
+        setLoadError(
+          error instanceof Error
+            ? error.message
+            : "Không thể tải dữ liệu bán hàng.",
+        );
       })
       .finally(() => {
         if (!cancelled) {
@@ -179,10 +206,10 @@ export default function SalesPage() {
       setSales(data.sales);
       setProducts(data.products);
       setCustomers(data.customers);
-    } catch (err) {
+    } catch (error) {
       setLoadError(
-        err instanceof Error
-          ? err.message
+        error instanceof Error
+          ? error.message
           : "Không thể tải lại dữ liệu.",
       );
     } finally {
@@ -190,28 +217,112 @@ export default function SalesPage() {
     }
   };
 
-  // Tính tiền hàng
+  // Xuất báo cáo Excel - chỉ Admin
+  const handleExportExcel = async () => {
+    if (!isAdmin) return;
+
+    setExporting(true);
+    setExportError("");
+    setNotice("");
+
+    try {
+      const token = accessToken || await refreshSession();
+
+      if (!token) {
+        throw new ApiError(
+          "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+          401,
+          null,
+        );
+      }
+
+      let file: {
+        blob: Blob;
+        filename: string;
+      };
+
+      try {
+        file = await downloadSalesExcel(token);
+      } catch (error) {
+        if (
+          !(error instanceof ApiError) ||
+          error.status !== 401
+        ) {
+          throw error;
+        }
+
+        // Làm mới Access Token rồi thử xuất lại
+        const newToken = await refreshSession();
+
+        if (!newToken) {
+          throw new ApiError(
+            "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+            401,
+            error.payload,
+          );
+        }
+
+        file = await downloadSalesExcel(newToken);
+      }
+
+      if (file.blob.size === 0) {
+        throw new Error("File Excel tải về bị trống.");
+      }
+
+      // Tạo đường dẫn tải file
+      const objectUrl = URL.createObjectURL(file.blob);
+      const link = document.createElement("a");
+
+      link.href = objectUrl;
+      link.download = file.filename;
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      window.setTimeout(() => {
+        URL.revokeObjectURL(objectUrl);
+      }, 1000);
+
+      setNotice("Xuất báo cáo Excel thành công.");
+    } catch (error) {
+      setExportError(
+        error instanceof Error
+          ? error.message
+          : "Không thể xuất báo cáo Excel.",
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // Tính tổng tiền hàng trong giỏ
   const subTotal = useMemo(() => {
     return cart.reduce((total, item) => {
       const product = products.find(
-        (product) => product._id === item.productId,
+        (entry) => entry._id === item.productId,
       );
 
-      return total + (product ? product.sellingPrice * item.quantity : 0);
+      return total + (
+        product
+          ? product.sellingPrice * item.quantity
+          : 0
+      );
     }, 0);
   }, [cart, products]);
 
   const discountAmount =
-    discountInput.trim() === "" ? 0 : Number(discountInput);
+    discountInput.trim() === ""
+      ? 0
+      : Number(discountInput);
 
   const discountValid =
     Number.isSafeInteger(discountAmount) &&
     discountAmount >= 0 &&
     discountAmount <= subTotal;
 
-  const totalAmount = subTotal - (
-    discountValid ? discountAmount : 0
-  );
+  const totalAmount =
+    subTotal - (discountValid ? discountAmount : 0);
 
   // Thêm sản phẩm vào giỏ hàng
   const addToCart = () => {
@@ -278,11 +389,29 @@ export default function SalesPage() {
     setSelectedQuantity("1");
   };
 
-  // Thay đổi số lượng trong giỏ hàng
+  // Thay đổi số lượng sản phẩm trong giỏ
   const updateCartQuantity = (
     productId: string,
     quantity: number,
   ) => {
+    const product = products.find(
+      (item) => item._id === productId,
+    );
+
+    if (
+      !product ||
+      !Number.isSafeInteger(quantity) ||
+      quantity <= 0 ||
+      quantity > product.stock
+    ) {
+      setFormError(
+        "Số lượng không hợp lệ hoặc vượt quá tồn kho.",
+      );
+      return;
+    }
+
+    setFormError("");
+
     setCart((current) =>
       current.map((item) =>
         item.productId === productId
@@ -295,11 +424,14 @@ export default function SalesPage() {
   // Xóa sản phẩm khỏi giỏ
   const removeCartItem = (productId: string) => {
     setCart((current) =>
-      current.filter((item) => item.productId !== productId),
+      current.filter(
+        (item) => item.productId !== productId,
+      ),
     );
+    setFormError("");
   };
 
-  // Đóng và đặt lại form bán hàng
+  // Đặt lại form tạo hóa đơn
   const resetCreateForm = () => {
     setCart([]);
     setSelectedProductId("");
@@ -326,14 +458,14 @@ export default function SalesPage() {
       !Number.isSafeInteger(discountAmount)
     ) {
       setFormError(
-        "Số tiền giảm giá phải là số nguyên không âm và không vượt quá tạm tính.",
+        "Giảm giá phải là số nguyên không âm và không vượt quá tạm tính.",
       );
       return;
     }
 
     for (const item of cart) {
       const product = products.find(
-        (product) => product._id === item.productId,
+        (entry) => entry._id === item.productId,
       );
 
       if (
@@ -352,16 +484,19 @@ export default function SalesPage() {
     setSaving(true);
 
     try {
-      const response = await createSale(apiRequestWithAuth, {
-        customerId: selectedCustomerId || undefined,
-        items: cart.map((item) => ({
-          productId: item.productId,
-          quantity: item.quantity,
-        })),
-        paymentMethod,
-        discountAmount,
-        notes: notes.trim(),
-      });
+      const response = await createSale(
+        apiRequestWithAuth,
+        {
+          customerId: selectedCustomerId || undefined,
+          items: cart.map((item) => ({
+            productId: item.productId,
+            quantity: item.quantity,
+          })),
+          paymentMethod,
+          discountAmount,
+          notes: notes.trim(),
+        },
+      );
 
       setCreateOpen(false);
       resetCreateForm();
@@ -371,10 +506,10 @@ export default function SalesPage() {
       );
 
       await reloadData();
-    } catch (err) {
+    } catch (error) {
       setFormError(
-        err instanceof Error
-          ? err.message
+        error instanceof Error
+          ? error.message
           : "Không thể tạo hóa đơn. Hãy kiểm tra tồn kho và thử lại.",
       );
     } finally {
@@ -394,7 +529,9 @@ export default function SalesPage() {
     }
 
     if (reason.length > 500) {
-      setCancelError("Lý do hủy không được vượt quá 500 ký tự.");
+      setCancelError(
+        "Lý do hủy không được vượt quá 500 ký tự.",
+      );
       return;
     }
 
@@ -405,7 +542,9 @@ export default function SalesPage() {
       const response = await cancelSale(
         apiRequestWithAuth,
         cancelTarget._id,
-        { cancellationReason: reason },
+        {
+          cancellationReason: reason,
+        },
       );
 
       setSales((current) =>
@@ -418,13 +557,19 @@ export default function SalesPage() {
 
       setCancelTarget(null);
       setCancelReason("");
+
       setNotice(
-        `Đã hủy hóa đơn ${cancelTarget.invoiceNumber} và hoàn trả tồn kho.`,
+        `Đã hủy hóa đơn ${cancelTarget.invoiceNumber}.`,
       );
-    } catch (err) {
+
+      // Cập nhật lại tồn kho sản phẩm
+      const data = await fetchAllData();
+      setProducts(data.products);
+      setSales(data.sales);
+    } catch (error) {
       setCancelError(
-        err instanceof Error
-          ? err.message
+        error instanceof Error
+          ? error.message
           : "Không thể hủy hóa đơn.",
       );
     } finally {
@@ -436,17 +581,15 @@ export default function SalesPage() {
   const filteredSales = useMemo(() => {
     const keyword = search.trim().toLowerCase();
 
-    return sales.filter((sale) => {
-      return (
-        sale.invoiceNumber.toLowerCase().includes(keyword) ||
-        getCustomerName(sale).toLowerCase().includes(keyword) ||
-        sale.items.some(
-          (item) =>
-            item.productName.toLowerCase().includes(keyword) ||
-            item.sku.toLowerCase().includes(keyword),
-        )
-      );
-    });
+    return sales.filter((sale) =>
+      sale.invoiceNumber.toLowerCase().includes(keyword) ||
+      getCustomerName(sale).toLowerCase().includes(keyword) ||
+      sale.items.some(
+        (item) =>
+          item.productName.toLowerCase().includes(keyword) ||
+          item.sku.toLowerCase().includes(keyword),
+      ),
+    );
   }, [sales, search]);
 
   const completedCount = sales.filter(
@@ -459,12 +602,16 @@ export default function SalesPage() {
 
   const completedRevenue = sales
     .filter((sale) => sale.status === "completed")
-    .reduce((total, sale) => total + sale.totalAmount, 0);
+    .reduce(
+      (total, sale) => total + sale.totalAmount,
+      0,
+    );
 
   return (
     <AppShell>
       <div className="space-y-6">
-        {/* Tiêu đề */}
+
+        {/* Tiêu đề trang */}
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">
@@ -476,6 +623,7 @@ export default function SalesPage() {
           </div>
 
           <div className="flex flex-wrap gap-2">
+
             <button
               type="button"
               onClick={() => {
@@ -487,6 +635,23 @@ export default function SalesPage() {
               <Plus size={18} />
               Tạo hóa đơn
             </button>
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => void handleExportExcel()}
+                disabled={exporting || loading}
+                className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 py-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+              >
+                {exporting ? (
+                  <Loader2 size={18} className="animate-spin" />
+                ) : (
+                  <Download size={18} />
+                )}
+
+                {exporting ? "Đang xuất..." : "Xuất Excel"}
+              </button>
+            )}
 
             <button
               type="button"
@@ -503,13 +668,14 @@ export default function SalesPage() {
           </div>
         </div>
 
-        {/* Thông báo */}
+        {/* Thông báo thành công */}
         {notice && (
           <div
             role="status"
             className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700"
           >
             {notice}
+
             <button
               type="button"
               onClick={() => setNotice("")}
@@ -520,12 +686,14 @@ export default function SalesPage() {
           </div>
         )}
 
+        {/* Lỗi tải dữ liệu */}
         {loadError && (
           <div
             role="alert"
             className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
           >
             {loadError}
+
             <button
               type="button"
               onClick={() => void reloadData()}
@@ -536,20 +704,40 @@ export default function SalesPage() {
           </div>
         )}
 
+        {/* Lỗi xuất Excel */}
+        {exportError && (
+          <div
+            role="alert"
+            className="flex items-center justify-between rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+          >
+            {exportError}
+
+            <button
+              type="button"
+              onClick={() => setExportError("")}
+              aria-label="Đóng thông báo lỗi"
+            >
+              <X size={17} />
+            </button>
+          </div>
+        )}
+
         {/* Thống kê */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="flex items-center justify-between">
               <p className="text-sm text-slate-500">
-                Hóa đơn tải về
+                Tổng hóa đơn
               </p>
               <Receipt size={22} className="text-blue-600" />
             </div>
+
             <p className="mt-3 text-2xl font-bold text-slate-900">
               {sales.length}
             </p>
             <p className="mt-1 text-xs text-slate-400">
-              Tối đa 100 hóa đơn mới nhất
+              Hóa đơn đã tải
             </p>
           </div>
 
@@ -560,6 +748,7 @@ export default function SalesPage() {
               </p>
               <ShoppingCart size={22} className="text-emerald-600" />
             </div>
+
             <p className="mt-3 text-2xl font-bold text-slate-900">
               {completedCount}
             </p>
@@ -572,6 +761,7 @@ export default function SalesPage() {
               </p>
               <Ban size={22} className="text-red-600" />
             </div>
+
             <p className="mt-3 text-2xl font-bold text-slate-900">
               {cancelledCount}
             </p>
@@ -584,6 +774,7 @@ export default function SalesPage() {
               </p>
               <Receipt size={22} className="text-violet-600" />
             </div>
+
             <p className="mt-3 text-xl font-bold text-slate-900">
               {formatCurrency(completedRevenue)}
             </p>
@@ -592,14 +783,16 @@ export default function SalesPage() {
 
         {/* Danh sách hóa đơn */}
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+
           <div className="border-b border-slate-100 p-5">
             <div className="flex items-center gap-3 rounded-xl border border-slate-200 px-4">
               <Search size={19} className="text-slate-400" />
+
               <input
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Tìm theo mã hóa đơn, khách hàng hoặc sản phẩm..."
+                placeholder="Tìm mã hóa đơn, khách hàng hoặc sản phẩm..."
                 className="w-full py-3 text-sm outline-none"
               />
             </div>
@@ -607,30 +800,33 @@ export default function SalesPage() {
 
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1000px] text-left text-sm">
+
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
-                  <th className="px-5 py-4 font-semibold">Mã hóa đơn</th>
-                  <th className="px-5 py-4 font-semibold">Khách hàng</th>
-                  <th className="px-5 py-4 font-semibold">Ngày bán</th>
-                  <th className="px-5 py-4 font-semibold">Số mặt hàng</th>
-                  <th className="px-5 py-4 font-semibold">Tổng tiền</th>
-                  <th className="px-5 py-4 font-semibold">Thanh toán</th>
-                  <th className="px-5 py-4 font-semibold">Trạng thái</th>
-                  <th className="px-5 py-4 font-semibold">Thao tác</th>
+                  <th className="px-5 py-4">Mã hóa đơn</th>
+                  <th className="px-5 py-4">Khách hàng</th>
+                  <th className="px-5 py-4">Ngày bán</th>
+                  <th className="px-5 py-4">Số lượng</th>
+                  <th className="px-5 py-4">Tổng tiền</th>
+                  <th className="px-5 py-4">Thanh toán</th>
+                  <th className="px-5 py-4">Trạng thái</th>
+                  <th className="px-5 py-4">Thao tác</th>
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-slate-100">
-                {loading ? (
+              {loading ? (
+                <tbody>
                   <tr>
                     <td
                       colSpan={8}
                       className="px-5 py-12 text-center text-slate-500"
                     >
-                      Đang tải hóa đơn...
+                      Đang tải danh sách hóa đơn...
                     </td>
                   </tr>
-                ) : filteredSales.length === 0 ? (
+                </tbody>
+              ) : filteredSales.length === 0 ? (
+                <tbody>
                   <tr>
                     <td
                       colSpan={8}
@@ -640,18 +836,23 @@ export default function SalesPage() {
                         size={35}
                         className="mx-auto mb-3 text-slate-300"
                       />
+
                       <p className="font-medium text-slate-700">
                         Chưa tìm thấy hóa đơn
                       </p>
+
                       <p className="mt-1 text-xs text-slate-400">
                         Tạo hóa đơn mới hoặc thay đổi từ khóa tìm kiếm.
                       </p>
                     </td>
                   </tr>
-                ) : (
-                  filteredSales.map((sale) => (
-                    <tbody key={sale._id}>
+                </tbody>
+              ) : (
+                filteredSales.map((sale) => (
+                  <Fragment key={sale._id}>
+                    <tbody className="border-t border-slate-100">
                       <tr className="hover:bg-slate-50">
+
                         <td className="px-5 py-4 font-semibold text-blue-700">
                           {sale.invoiceNumber}
                         </td>
@@ -697,6 +898,7 @@ export default function SalesPage() {
 
                         <td className="px-5 py-4">
                           <div className="flex items-center gap-2">
+
                             <button
                               type="button"
                               onClick={() =>
@@ -706,7 +908,7 @@ export default function SalesPage() {
                                     : sale._id,
                                 )
                               }
-                              aria-label="Xem chi tiết"
+                              aria-label="Xem chi tiết hóa đơn"
                               className="rounded-lg border border-slate-200 p-2 text-blue-600 hover:bg-blue-50"
                             >
                               <Eye size={16} />
@@ -729,22 +931,21 @@ export default function SalesPage() {
                           </div>
                         </td>
                       </tr>
+                    </tbody>
 
-                      {expandedSaleId === sale._id && (
-                        <tr className="bg-slate-50">
+                    {/* Chi tiết hóa đơn */}
+                    {expandedSaleId === sale._id && (
+                      <tbody className="bg-slate-50">
+                        <tr>
                           <td colSpan={8} className="px-5 py-5">
                             <div className="space-y-4">
-                              <div className="flex flex-wrap justify-between gap-3">
-                                <div>
-                                  <p className="font-semibold text-slate-800">
-                                    Chi tiết hóa đơn {sale.invoiceNumber}
-                                  </p>
-                                  <p className="mt-1 text-xs text-slate-500">
-                                    Khách hàng: {getCustomerName(sale)}
-                                  </p>
-                                </div>
-                                <p className="text-xs text-slate-500">
-                                  Phương thức: {paymentLabels[sale.paymentMethod]}
+
+                              <div>
+                                <p className="font-semibold text-slate-800">
+                                  Chi tiết hóa đơn {sale.invoiceNumber}
+                                </p>
+                                <p className="mt-1 text-xs text-slate-500">
+                                  Khách hàng: {getCustomerName(sale)}
                                 </p>
                               </div>
 
@@ -759,21 +960,26 @@ export default function SalesPage() {
                                       <th className="px-4 py-3">Thành tiền</th>
                                     </tr>
                                   </thead>
+
                                   <tbody className="divide-y divide-slate-100">
                                     {sale.items.map((item, index) => (
                                       <tr key={`${item.sku}-${index}`}>
                                         <td className="px-4 py-3 font-medium text-slate-700">
                                           {item.productName}
                                         </td>
+
                                         <td className="px-4 py-3 text-slate-500">
                                           {item.sku}
                                         </td>
+
                                         <td className="px-4 py-3 text-slate-600">
                                           {item.quantity}
                                         </td>
+
                                         <td className="px-4 py-3 text-slate-600">
                                           {formatCurrency(item.unitPrice)}
                                         </td>
+
                                         <td className="px-4 py-3 font-semibold text-slate-700">
                                           {formatCurrency(item.lineTotal)}
                                         </td>
@@ -788,10 +994,12 @@ export default function SalesPage() {
                                   <span>Tạm tính</span>
                                   <span>{formatCurrency(sale.subTotal)}</span>
                                 </div>
+
                                 <div className="flex justify-between text-slate-500">
                                   <span>Giảm giá</span>
                                   <span>{formatCurrency(sale.discountAmount)}</span>
                                 </div>
+
                                 <div className="flex justify-between border-t border-slate-200 pt-2 font-bold text-slate-900">
                                   <span>Tổng cộng</span>
                                   <span>{formatCurrency(sale.totalAmount)}</span>
@@ -806,17 +1014,18 @@ export default function SalesPage() {
 
                               {sale.status === "cancelled" && (
                                 <div className="rounded-xl border border-red-100 bg-red-50 p-3 text-xs text-red-700">
-                                  Lý do hủy: {sale.cancellationReason || "Không có ghi chú"}
+                                  Lý do hủy:{" "}
+                                  {sale.cancellationReason || "Không có ghi chú"}
                                 </div>
                               )}
                             </div>
                           </td>
                         </tr>
-                      )}
-                    </tbody>
-                  ))
-                )}
-              </tbody>
+                      </tbody>
+                    )}
+                  </Fragment>
+                ))
+              )}
             </table>
           </div>
 
@@ -834,6 +1043,7 @@ export default function SalesPage() {
               aria-labelledby="create-sale-title"
               className="my-auto w-full max-w-3xl rounded-2xl bg-white shadow-2xl"
             >
+
               <div className="flex items-center justify-between border-b border-slate-100 p-5">
                 <div>
                   <h2
@@ -842,6 +1052,7 @@ export default function SalesPage() {
                   >
                     Tạo hóa đơn bán hàng
                   </h2>
+
                   <p className="mt-1 text-xs text-slate-500">
                     Chọn khách hàng và thêm sản phẩm vào giỏ hàng.
                   </p>
@@ -859,11 +1070,13 @@ export default function SalesPage() {
               </div>
 
               <div className="max-h-[72vh] space-y-6 overflow-y-auto p-5">
+
                 {/* Chọn khách hàng */}
                 <section>
                   <label className="text-sm font-semibold text-slate-700">
                     Khách hàng
                   </label>
+
                   <select
                     value={selectedCustomerId}
                     onChange={(event) =>
@@ -871,16 +1084,22 @@ export default function SalesPage() {
                     }
                     className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500"
                   >
-                    <option value="">Khách lẻ - không cần chọn khách hàng</option>
+                    <option value="">
+                      Khách lẻ - không cần chọn khách hàng
+                    </option>
+
                     {customers.map((customer) => (
-                      <option key={customer._id} value={customer._id}>
+                      <option
+                        key={customer._id}
+                        value={customer._id}
+                      >
                         {customer.name} - {customer.phone}
                       </option>
                     ))}
                   </select>
                 </section>
 
-                {/* Chọn sản phẩm */}
+                {/* Thêm sản phẩm */}
                 <section>
                   <h3 className="mb-3 text-sm font-semibold text-slate-700">
                     Thêm sản phẩm
@@ -895,6 +1114,7 @@ export default function SalesPage() {
                       className="min-w-0 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500"
                     >
                       <option value="">Chọn sản phẩm</option>
+
                       {products.map((product) => (
                         <option
                           key={product._id}
@@ -952,6 +1172,7 @@ export default function SalesPage() {
                           <th className="px-4 py-3">Xóa</th>
                         </tr>
                       </thead>
+
                       <tbody className="divide-y divide-slate-100">
                         {cart.length === 0 ? (
                           <tr>
@@ -980,9 +1201,11 @@ export default function SalesPage() {
                                     {product.sku}
                                   </p>
                                 </td>
+
                                 <td className="px-4 py-3 text-slate-600">
                                   {formatCurrency(product.sellingPrice)}
                                 </td>
+
                                 <td className="px-4 py-3">
                                   <input
                                     type="number"
@@ -997,15 +1220,18 @@ export default function SalesPage() {
                                     }
                                     className="w-20 rounded-lg border border-slate-200 px-2 py-2 outline-none focus:border-blue-500"
                                   />
+
                                   <p className="mt-1 text-xs text-slate-400">
                                     Kho: {product.stock}
                                   </p>
                                 </td>
+
                                 <td className="px-4 py-3 font-semibold text-slate-700">
                                   {formatCurrency(
                                     product.sellingPrice * item.quantity,
                                   )}
                                 </td>
+
                                 <td className="px-4 py-3">
                                   <button
                                     type="button"
@@ -1027,12 +1253,13 @@ export default function SalesPage() {
                   </div>
                 </section>
 
-                {/* Thanh toán */}
+                {/* Phương thức thanh toán và giảm giá */}
                 <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label className="text-sm font-semibold text-slate-700">
                       Phương thức thanh toán
                     </label>
+
                     <select
                       value={paymentMethod}
                       onChange={(event) =>
@@ -1051,6 +1278,7 @@ export default function SalesPage() {
                     <label className="text-sm font-semibold text-slate-700">
                       Giảm giá (VNĐ)
                     </label>
+
                     <input
                       type="number"
                       min="0"
@@ -1061,18 +1289,21 @@ export default function SalesPage() {
                       }
                       className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
                     />
+
                     {!discountValid && (
                       <p className="mt-1 text-xs text-red-500">
-                        Giảm giá không hợp lệ hoặc vượt quá tạm tính.
+                        Số tiền giảm giá không hợp lệ.
                       </p>
                     )}
                   </div>
                 </section>
 
+                {/* Ghi chú */}
                 <section>
                   <label className="text-sm font-semibold text-slate-700">
                     Ghi chú hóa đơn
                   </label>
+
                   <textarea
                     value={notes}
                     onChange={(event) => setNotes(event.target.value)}
@@ -1081,6 +1312,7 @@ export default function SalesPage() {
                     placeholder="Ghi chú thêm nếu có..."
                     className="mt-2 w-full resize-y rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
                   />
+
                   <p className="mt-1 text-right text-xs text-slate-400">
                     {notes.length}/1000
                   </p>
@@ -1095,7 +1327,11 @@ export default function SalesPage() {
 
                   <div className="mt-2 flex justify-between text-sm text-slate-500">
                     <span>Giảm giá</span>
-                    <span>{formatCurrency(discountValid ? discountAmount : 0)}</span>
+                    <span>
+                      {formatCurrency(
+                        discountValid ? discountAmount : 0,
+                      )}
+                    </span>
                   </div>
 
                   <div className="mt-3 flex justify-between border-t border-slate-200 pt-3 text-base font-bold text-slate-900">
@@ -1140,7 +1376,10 @@ export default function SalesPage() {
                   {saving && (
                     <Loader2 size={17} className="animate-spin" />
                   )}
-                  {saving ? "Đang tạo hóa đơn..." : "Xác nhận bán hàng"}
+
+                  {saving
+                    ? "Đang tạo hóa đơn..."
+                    : "Xác nhận bán hàng"}
                 </button>
               </div>
             </div>
@@ -1190,14 +1429,18 @@ export default function SalesPage() {
               <label className="mt-5 block text-sm font-medium text-slate-700">
                 Lý do hủy *
               </label>
+
               <textarea
                 value={cancelReason}
-                onChange={(event) => setCancelReason(event.target.value)}
+                onChange={(event) =>
+                  setCancelReason(event.target.value)
+                }
                 rows={3}
                 maxLength={500}
                 placeholder="Nhập lý do hủy hóa đơn..."
                 className="mt-2 w-full resize-y rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
               />
+
               <p className="mt-1 text-right text-xs text-slate-400">
                 {cancelReason.length}/500
               </p>
@@ -1230,6 +1473,7 @@ export default function SalesPage() {
                   {canceling && (
                     <Loader2 size={16} className="animate-spin" />
                   )}
+
                   {canceling ? "Đang hủy..." : "Xác nhận hủy"}
                 </button>
               </div>
