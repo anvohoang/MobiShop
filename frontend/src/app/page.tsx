@@ -4,8 +4,6 @@ import StoreHeader from "@/components/storefront/store-header";
 import StoreProductCard from "@/components/storefront/store-product-card";
 import { getStoreCategories, getStoreProducts } from "@/lib/store-api";
 
-export const revalidate = 60;
-
 function categoryIcon(name: string) {
   const text = name.toLocaleLowerCase("vi-VN");
   if (text.includes("máy tính bảng") || text.includes("tablet")) return Tablet;
