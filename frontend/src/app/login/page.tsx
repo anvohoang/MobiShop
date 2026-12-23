@@ -41,7 +41,7 @@ export default function LoginPage() {
 
     try {
       await login(values.email, values.password);
-      router.replace("/");
+      router.replace("/admin");
       router.refresh();
     } catch (error) {
       setServerError(
