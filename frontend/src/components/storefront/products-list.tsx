@@ -13,6 +13,16 @@ const priceRanges = [
   { value: "over10", label: "Trên 10 triệu" },
 ];
 
+const categoryNamesByType: Record<string, string> = {
+  phone: "Điện thoại",
+  tablet: "Máy tính bảng",
+  accessory: "Phụ kiện",
+  smartwatch: "Đồng hồ thông minh",
+  other: "Khác",
+};
+
+const normalize = (value: string) => value.trim().toLocaleLowerCase("vi-VN");
+
 export default function ProductsList({
   products,
   initialQuery,
@@ -29,16 +39,28 @@ export default function ProductsList({
 
   const filtered = useMemo(() => products.filter((product) => {
     const haystack = `${product.name} ${product.brand} ${product.model || ""}`.toLocaleLowerCase("vi-VN");
-    const matchesQuery = haystack.includes(query.trim().toLocaleLowerCase("vi-VN"));
-    const matchesBrand = brand === "all" || product.brand.toLocaleLowerCase("vi-VN") === brand;
-    const categoryName = typeof product.categoryRef === "object" && product.categoryRef ? product.categoryRef.name : "";
-    const matchesCategory = !category || categoryName.toLocaleLowerCase("vi-VN").includes(category.toLocaleLowerCase("vi-VN"));
+    const matchesQuery = haystack.includes(normalize(query));
+    const matchesBrand = brand === "all" || normalize(product.brand) === brand;
+
+    const populatedCategoryName =
+      typeof product.categoryRef === "object" && product.categoryRef
+        ? product.categoryRef.name || ""
+        : "";
+    const legacyCategoryName = categoryNamesByType[product.category || ""] || "";
+    const selectedCategory = normalize(category);
+    const matchesCategory =
+      !selectedCategory ||
+      [populatedCategoryName, legacyCategoryName].some(
+        (name) => name && normalize(name) === selectedCategory,
+      );
+
     const price = product.sellingPrice;
     const matchesPrice = priceRange === "all" ||
       (priceRange === "under2" && price < 2_000_000) ||
       (priceRange === "2to5" && price >= 2_000_000 && price < 5_000_000) ||
       (priceRange === "5to10" && price >= 5_000_000 && price <= 10_000_000) ||
       (priceRange === "over10" && price > 10_000_000);
+
     return matchesQuery && matchesBrand && matchesCategory && matchesPrice;
   }), [products, query, brand, category, priceRange]);
 
