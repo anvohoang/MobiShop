@@ -6,12 +6,6 @@ import { getStoreCategories, getStoreProducts } from "@/lib/store-api";
 
 export const revalidate = 60;
 
-const money = (value: number) => new Intl.NumberFormat("vi-VN", {
-  style: "currency",
-  currency: "VND",
-  maximumFractionDigits: 0,
-}).format(value);
-
 function categoryIcon(name: string) {
   const text = name.toLocaleLowerCase("vi-VN");
   if (text.includes("máy tính bảng") || text.includes("tablet")) return Tablet;
