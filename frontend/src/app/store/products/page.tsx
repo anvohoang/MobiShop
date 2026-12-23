@@ -10,11 +10,15 @@ async function ProductCatalogResults({
 }) {
   const params = await searchParams;
   const products = await getStoreProducts();
+  const initialQuery = params.q || "";
+  const initialCategory = params.category || "";
+
   return (
     <ProductsList
+      key={`${initialQuery}::${initialCategory}`}
       products={products}
-      initialQuery={params.q || ""}
-      initialCategory={params.category || ""}
+      initialQuery={initialQuery}
+      initialCategory={initialCategory}
     />
   );
 }
