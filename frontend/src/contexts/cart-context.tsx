@@ -35,24 +35,36 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as CartItem[];
-        if (Array.isArray(parsed)) {
-          setItems(parsed.filter((item) =>
-            item?.product?._id &&
-            Number.isSafeInteger(item.quantity) &&
-            item.quantity > 0 &&
-            item.quantity <= 10
-          ));
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      try {
+        const saved = window.localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved) as CartItem[];
+          if (Array.isArray(parsed) && !cancelled) {
+            setItems(parsed.filter((item) =>
+              item?.product?._id &&
+              Number.isSafeInteger(item.quantity) &&
+              item.quantity > 0 &&
+              item.quantity <= 10
+            ));
+          }
         }
+      } catch {
+        try {
+          window.localStorage.removeItem(STORAGE_KEY);
+        } catch {
+          // Storage can be unavailable in private browsing contexts.
+        }
+      } finally {
+        if (!cancelled) setReady(true);
       }
-    } catch {
-      window.localStorage.removeItem(STORAGE_KEY);
-    } finally {
-      setReady(true);
-    }
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   useEffect(() => {
