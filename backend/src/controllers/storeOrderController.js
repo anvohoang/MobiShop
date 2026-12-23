@@ -169,14 +169,15 @@ export const updateStoreOrderStatus = async (req, res) => {
     await session.withTransaction(async () => {
       const order = await StoreOrder.findById(id).session(session);
       if (!order) throw createError(404, "Không tìm thấy đơn hàng.");
-      if (["completed", "cancelled"].includes(order.status)) {
-        throw createError(409, "Đơn hàng đã kết thúc, không thể thay đổi trạng thái.");
-      }
-      if (status === "shipping" && order.status !== "confirmed") {
-        throw createError(409, "Chỉ có thể giao hàng sau khi xác nhận đơn.");
-      }
-      if (status === "completed" && order.status !== "shipping") {
-        throw createError(409, "Chỉ có thể hoàn tất đơn đang giao.");
+      const allowedTransitions = {
+        pending: ["confirmed", "cancelled"],
+        confirmed: ["shipping", "cancelled"],
+        shipping: ["completed"],
+        completed: [],
+        cancelled: [],
+      };
+      if (!allowedTransitions[order.status]?.includes(status)) {
+        throw createError(409, "Không thể chuyển đơn hàng sang trạng thái này.");
       }
       if (status === "cancelled") {
         for (const item of order.items) {
