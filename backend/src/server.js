@@ -12,7 +12,7 @@ const startServer = async () => {
     await connectDB();
 
     // Chỉ chạy Express khi DB kết nối thành công
-    app.listen(PORT, () => {
+    app.listen(PORT, "0.0.0.0", () => {
       console.log(
         `MobiShop API running at http://localhost:${PORT}`
       );
