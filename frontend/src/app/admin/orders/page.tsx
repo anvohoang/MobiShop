@@ -57,7 +57,12 @@ export default function AdminOrdersPage() {
     }
   }, [apiRequestWithAuth]);
 
-  useEffect(() => { void loadOrders(); }, [loadOrders]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadOrders();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadOrders]);
 
   const updateStatus = async (order: StoreOrder, status: OrderStatus) => {
     if (status === "cancelled" && !window.confirm("Hủy đơn này và hoàn số lượng sản phẩm vào kho?")) return;
