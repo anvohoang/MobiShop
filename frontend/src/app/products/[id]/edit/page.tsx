@@ -16,6 +16,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowLeft, Loader2, Save } from "lucide-react";
 
 import AppShell from "@/components/layout/app-shell";
+import ProductImageUpload from "@/components/products/product-image-upload";
 import { useAuth } from "@/contexts/auth-context";
 import {
   getProductById,
@@ -52,11 +53,12 @@ function EditProductForm() {
   const id = params.id;
 
   const router = useRouter();
-  const { apiRequestWithAuth } = useAuth();
+  const { apiRequestWithAuth, user } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [submitError, setSubmitError] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
 
   const {
     register,
@@ -92,6 +94,8 @@ function EditProductForm() {
     fetchProduct()
       .then(({ data }) => {
         if (cancelled) return;
+
+        setImageUrl(data.imageUrl || "");
 
         reset({
           name: data.name,
@@ -190,6 +194,12 @@ function EditProductForm() {
             onSubmit={handleSubmit(onSubmit)}
             className="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
           >
+            <ProductImageUpload
+              productId={id}
+              imageUrl={imageUrl}
+              onUploaded={setImageUrl}
+            />
+
             <section>
               <h2 className="mb-4 font-bold text-slate-900">
                 Thông tin cơ bản
