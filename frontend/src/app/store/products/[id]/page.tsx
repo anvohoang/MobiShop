@@ -11,8 +11,6 @@ const money = (value: number) => new Intl.NumberFormat("vi-VN", {
   maximumFractionDigits: 0,
 }).format(value);
 
-export const dynamic = "force-dynamic";
-
 export default async function StoreProductDetailPage({
   params,
 }: {
