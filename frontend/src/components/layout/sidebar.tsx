@@ -10,6 +10,7 @@ import {
   Users,
   Truck,
   ShoppingCart,
+  ClipboardList,
   ChartColumnIncreasing,
   Settings,
 } from "lucide-react";
@@ -21,6 +22,7 @@ const menuItems = [
   { label: "Khách hàng", href: "/customers", icon: Users },
   { label: "Nhà cung cấp", href: "/suppliers", icon: Truck },
   { label: "Bán hàng", href: "/sales", icon: ShoppingCart },
+  { label: "Đơn đặt online", href: "/admin/orders", icon: ClipboardList },
   { label: "Báo cáo", href: "/reports", icon: ChartColumnIncreasing },
 ];
 
