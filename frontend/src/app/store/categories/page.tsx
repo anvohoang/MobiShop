@@ -3,8 +3,6 @@ import { Package } from "lucide-react";
 import StoreHeader from "@/components/storefront/store-header";
 import { getStoreCategories } from "@/lib/store-api";
 
-export const revalidate = 60;
-
 export default async function StoreCategoriesPage() {
   const categories = await getStoreCategories();
   return (
