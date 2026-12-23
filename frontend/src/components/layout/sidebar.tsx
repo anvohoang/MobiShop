@@ -34,8 +34,8 @@ function MenuLinks({ mobile = false }: { mobile?: boolean }) {
       {menuItems.map((item) => {
         const Icon = item.icon;
         const active =
-          item.href === "/"
-            ? pathname === "/"
+          item.href === "/admin"
+            ? pathname === "/admin"
             : pathname.startsWith(item.href);
 
         return (
