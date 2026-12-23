@@ -1,11 +1,23 @@
 
 "use client";
 
-import { Bell, Search } from "lucide-react";
+import { Bell, LogOut, Search } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/auth-context";
 
 export default function Header() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
+  const router = useRouter();
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+    } catch {
+      // Local auth state is cleared even when the network is unavailable.
+    } finally {
+      router.replace("/login");
+    }
+  };
 
   const displayName = user?.name?.trim() || "Tài khoản";
 
@@ -50,6 +62,11 @@ export default function Header() {
           <Bell size={21} />
 
           <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500" />
+        </button>
+
+        <button type="button" onClick={() => void handleLogout()} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700" aria-label="Đăng xuất">
+          <LogOut size={17} />
+          <span className="hidden md:inline">Đăng xuất</span>
         </button>
 
         <div className="flex items-center gap-2">
