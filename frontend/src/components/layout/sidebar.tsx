@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 const menuItems = [
-  { label: "Tổng quan", href: "/", icon: LayoutDashboard },
+  { label: "Tổng quan", href: "/admin", icon: LayoutDashboard },
   { label: "Sản phẩm", href: "/products", icon: Smartphone },
   { label: "Danh mục", href: "/categories", icon: Tags },
   { label: "Khách hàng", href: "/customers", icon: Users },
