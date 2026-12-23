@@ -1,4 +1,3 @@
-
 {
   "name": "mobishop-backend",
   "version": "1.0.0",
@@ -7,7 +6,8 @@
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
-    "seed": "node scripts/seed.js"
+    "seed": "node scripts/seed.js",
+    "check": "find src -name '*.js' -print0 | xargs -0 -n1 node --check"
   },
   "keywords": [
     "mobishop",
@@ -33,5 +33,8 @@
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
+  },
+  "engines": {
+    "node": ">=24.0.0 <25.0.0"
   }
 }
