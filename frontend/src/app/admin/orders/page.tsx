@@ -34,7 +34,7 @@ const formatDate = (value: string) => new Intl.DateTimeFormat("vi-VN", { dateSty
 function nextStatuses(status: OrderStatus): OrderStatus[] {
   if (status === "pending") return ["confirmed", "cancelled"];
   if (status === "confirmed") return ["shipping", "cancelled"];
-  if (status === "shipping") return ["completed", "cancelled"];
+  if (status === "shipping") return ["completed"];
   return [];
 }
 
