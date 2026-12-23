@@ -4,6 +4,7 @@ import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import categoryRoutes from "./routes/categoryRoutes.js";
+import storeRoutes from "./routes/storeRoutes.js";
 
 // Import các nhóm API
 import productRoutes from "./routes/productRoutes.js";
@@ -40,6 +41,9 @@ app.get("/api/health", (req, res) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+// API đọc công khai cho cửa hàng trực tuyến
+app.use("/api/store", storeRoutes);
 
 // 6. API quản lý sản phẩm
 app.use("/api/products", productRoutes);
