@@ -53,7 +53,7 @@ function EditProductForm() {
   const id = params.id;
 
   const router = useRouter();
-  const { apiRequestWithAuth, user } = useAuth();
+  const { apiRequestWithAuth } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
