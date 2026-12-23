@@ -68,7 +68,7 @@ export default async function HomePage() {
           {featured.length ? <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">{featured.map((product) => <StoreProductCard key={product._id} product={product} />)}</div> : <div className="mt-6 rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center"><PackageCheck className="mx-auto text-slate-300" size={36} /><h3 className="mt-3 font-bold text-slate-800">Chưa có sản phẩm để hiển thị</h3><p className="mt-1 text-sm text-slate-500">Quản trị viên có thể thêm sản phẩm trong khu vực quản trị.</p><Link href="/admin" className="mt-4 inline-flex font-semibold text-blue-700">Mở trang quản trị</Link></div>}
         </section>
       </main>
-      <footer className="border-t border-slate-200 bg-slate-950 text-slate-300"><div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8"><div><strong className="text-xl text-white">MobiShop</strong><p className="mt-1 text-sm">Nền tảng kinh doanh thiết bị di động.</p></div><p className="text-sm">© {new Date().getFullYear()} MobiShop. All rights reserved.</p></div></footer>
+      <footer className="border-t border-slate-200 bg-slate-950 text-slate-300"><div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8"><div><strong className="text-xl text-white">MobiShop</strong><p className="mt-1 text-sm">Nền tảng kinh doanh thiết bị di động.</p></div><p className="text-sm">© 2026 MobiShop. All rights reserved.</p></div></footer>
     </div>
   );
 }
