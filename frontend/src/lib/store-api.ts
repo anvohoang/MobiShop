@@ -1,3 +1,4 @@
+import { cacheLife } from "next/cache";
 import type { StoreCategory, StoreProduct } from "@/types/store";
 
 const API_BASE_URL =
@@ -5,10 +6,7 @@ const API_BASE_URL =
 
 async function readPublic<T>(path: string, noStore = false): Promise<T | null> {
   try {
-    const response = await fetch(`${API_BASE_URL}${path}`, noStore
-      ? { cache: "no-store" }
-      : { next: { revalidate: 60 } },
-    );
+    const response = await fetch(`${API_BASE_URL}${path}`, noStore ? { cache: "no-store" } : {});
     if (!response.ok) return null;
     const result = await response.json() as { success: boolean; data: T };
     return result.success ? result.data : null;
@@ -18,10 +16,14 @@ async function readPublic<T>(path: string, noStore = false): Promise<T | null> {
 }
 
 export async function getStoreProducts() {
+  "use cache";
+  cacheLife("minutes");
   return (await readPublic<StoreProduct[]>("/store/products")) ?? [];
 }
 
 export async function getStoreCategories() {
+  "use cache";
+  cacheLife("minutes");
   return (await readPublic<StoreCategory[]>("/store/categories")) ?? [];
 }
 
