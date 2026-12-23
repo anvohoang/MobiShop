@@ -62,12 +62,13 @@ export default function NewProductPage() {
     setSubmitError("");
 
     try {
-      await createProduct(apiRequestWithAuth, {
+      const response = await createProduct(apiRequestWithAuth, {
         ...values,
         sku: values.sku.trim().toUpperCase(),
       });
 
-      router.push("/products");
+      // Chuyển sang trang chỉnh sửa để Admin có thể tải ảnh lên sau khi tạo.
+      router.push(`/products/${response.data._id}/edit`);
       router.refresh();
     } catch (error) {
       setSubmitError(
