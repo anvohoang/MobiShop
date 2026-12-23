@@ -2,8 +2,6 @@ import StoreHeader from "@/components/storefront/store-header";
 import ProductsList from "@/components/storefront/products-list";
 import { getStoreProducts } from "@/lib/store-api";
 
-export const revalidate = 60;
-
 export default async function StoreProductsPage({
   searchParams,
 }: {
