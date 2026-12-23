@@ -8,7 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowLeft, CheckCircle2, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import StoreHeader from "@/components/storefront/store-header";
 import { useCart } from "@/contexts/cart-context";
-import { apiRequest } from "@/lib/api";
+import { submitStoreOrderAction } from "./actions";
 import type { StoreOrderResult } from "@/types/store";
 
 const checkoutSchema = z.object({
@@ -38,13 +38,14 @@ export default function CartPage() {
   const onSubmit = async (values: CheckoutForm) => {
     setServerError("");
     try {
-      const result = await apiRequest<{ success: boolean; message: string; data: StoreOrderResult }>("/store/orders", {
-        method: "POST",
-        body: JSON.stringify({
-          ...values,
-          items: items.map((item) => ({ productId: item.product._id, quantity: item.quantity })),
-        }),
+      const result = await submitStoreOrderAction({
+        ...values,
+        items: items.map((item) => ({ productId: item.product._id, quantity: item.quantity })),
       });
+      if (!result.success || !result.data) {
+        setServerError(result.message);
+        return;
+      }
       setOrder(result.data);
       clearCart();
     } catch (error) {
