@@ -7,9 +7,11 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
+
 import { ApiError, apiRequest } from "@/lib/api";
 
 export type AuthUser = {
@@ -49,23 +51,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const refreshSession = useCallback(async (): Promise<string | null> => {
-    try {
-      const response = await apiRequest<AuthResponse>("/auth/refresh", {
-        method: "POST",
-      });
+  // Ngăn nhiều yêu cầu refresh token chạy đồng thời
+  const refreshPromiseRef = useRef<Promise<string | null> | null>(null);
 
-      setAccessToken(response.accessToken);
-      setUser(response.data);
-
-      return response.accessToken;
-    } catch {
-      setAccessToken(null);
-      setUser(null);
-      return null;
+  // Khôi phục phiên đăng nhập và làm mới token
+  const refreshSession = useCallback((): Promise<string | null> => {
+    // Nếu đang có yêu cầu refresh, dùng lại kết quả đó
+    if (refreshPromiseRef.current) {
+      return refreshPromiseRef.current;
     }
+
+    const refreshPromise = (async (): Promise<string | null> => {
+      try {
+        const response = await apiRequest<AuthResponse>(
+          "/auth/refresh",
+          {
+            method: "POST",
+          },
+        );
+
+        setAccessToken(response.accessToken);
+        setUser(response.data);
+
+        return response.accessToken;
+      } catch (error) {
+        // Chỉ xóa phiên khi Backend xác nhận Refresh Token không hợp lệ
+        // Không xóa trạng thái đăng nhập chỉ vì lỗi mạng hoặc lỗi máy chủ
+        if (
+          error instanceof ApiError &&
+          (error.status === 401 || error.status === 403)
+        ) {
+          setAccessToken(null);
+          setUser(null);
+        }
+
+        return null;
+      } finally {
+        refreshPromiseRef.current = null;
+      }
+    })();
+
+    refreshPromiseRef.current = refreshPromise;
+
+    return refreshPromise;
   }, []);
 
+  // Khôi phục phiên khi mở hoặc tải lại website
   useEffect(() => {
     let mounted = true;
 
@@ -84,12 +115,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshSession]);
 
+  // Đăng nhập
   const login = useCallback(
     async (email: string, password: string) => {
-      const response = await apiRequest<AuthResponse>("/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      });
+      // Chờ yêu cầu khôi phục phiên cũ hoàn tất
+      if (refreshPromiseRef.current) {
+        await refreshPromiseRef.current;
+      }
+
+      const response = await apiRequest<AuthResponse>(
+        "/auth/login",
+        {
+          method: "POST",
+          body: JSON.stringify({ email, password }),
+        },
+      );
 
       setAccessToken(response.accessToken);
       setUser(response.data);
@@ -97,7 +137,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  // Đăng xuất
   const logout = useCallback(async () => {
+    // Chờ refresh hoàn tất để tránh xung đột cookie
+    if (refreshPromiseRef.current) {
+      await refreshPromiseRef.current;
+    }
+
     try {
       await apiRequest("/auth/logout", {
         method: "POST",
@@ -108,7 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Gọi API có xác thực và tự thử làm mới token khi nhận lỗi 401
+  // Gọi API có xác thực và tự động làm mới token khi nhận 401
   const apiRequestWithAuth = useCallback(
     async <T,>(
       path: string,
@@ -122,7 +168,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (!token) {
         throw new ApiError(
-          "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+          "Phiên đăng nhập đã hết hạn hoặc không thể khôi phục. Vui lòng đăng nhập lại.",
           401,
           null,
         );
@@ -138,6 +184,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           throw error;
         }
 
+        // Làm mới token; các yêu cầu đồng thời dùng chung một lần refresh
         const newToken = await refreshSession();
 
         if (!newToken) {
